@@ -1,0 +1,33 @@
+# No mod, no pack made from one and nothing of the arcade game may be committed. So everything is ignored, and the sources are named.
+/*
+!/.gitignore
+!/LICENSE
+!/NOTICE.md
+!/README.md
+!/*.py
+!/docs/
+/docs/*
+!/docs/NOTES.md
+!/fonts/
+!/meshopt/
+/meshopt/simplify.*
+!/app/
+/app/*
+!/app/README.txt
+!/app/Cargo.toml
+!/app/Cargo.lock
+!/app/drive.sh
+!/app/src/
+!/app/fonts/
+!/app/android/
+__pycache__/
+
+# Local agent notes: only on this computer, never on GitHub
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+AGENT_REFERENCE.md
+COMMIT_NOTES.md
+HANDOVER.md
+SESSION_LOG.md
+.claude/
