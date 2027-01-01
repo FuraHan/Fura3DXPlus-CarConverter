@@ -5,6 +5,8 @@ Turns car mods made for Assetto Corsa into car packs (`.F3DLC`) for [Fura3DXPlus
 The car keeps its model, its paints, its badge and its engine sound. It gets dials in the arcade's look and drives as one of the game's own cars. What the game does with a pack: [`CUSTOM_CARS.md`](https://github.com/FuraHan/Fura3DXPlus/blob/main/docs/features/CUSTOM_CARS.md).
 
 ## Use
+Download it from the [releases page](https://github.com/FuraHan/Fura3DXPlus-CarConverter/releases/latest).
+
 1. Drop a mod on the window: its folder, or the `.zip` as you downloaded it. Unpack `.7z` and `.rar` first.
 2. Press a car to change its name, manufacturer, base car, engine sound or dials. Everything has a suggestion already.
 3. Choose where to save. With the game on the same computer, choose the game's folder.

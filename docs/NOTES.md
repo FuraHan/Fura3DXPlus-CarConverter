@@ -63,7 +63,7 @@ RUSTUP_HOME=$T/rustup CARGO_HOME=$T/cargo PATH=$T/cargo/bin:$PATH cargo run --ma
 ```
 Below 600 points of width it has the phone's layout, on a PC too (`FURA_CARS_SIZE=412x880`).
 
-The Android app is signed with a test key that `package.py` makes. A public release needs a key that is kept, as Android takes an update only with the same key.
+The Android app is signed with the release key, `~/.android/fura3dxplus-cars-release.keystore` with its password in the `.pass` file beside it. It is never in git. Android takes an update only with the same key, so keep a copy. Without it, `package.py` signs with a test key that it makes.
 
 ## Traps
 - **FreeType on Android:** the ready-made one (Chaquopy, 2.9.1) puts bold letters on top of each other. `native.sh` builds a current one.

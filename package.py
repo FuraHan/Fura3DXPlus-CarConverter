@@ -319,12 +319,16 @@ def android(hooks):
         for f in sorted(glob.glob(d + "/lib/*.so")):
             z.write(f, "lib/arm64-v8a/" + os.path.basename(f))
     run([tools + "zipalign", "-f", "4", w + "/base.apk", w + "/aligned.apk"])
-    # (a key made here, for trying it; a public release needs one that is kept, as Android takes updates only with the same key)
-    key = TOOLS + "/test.keystore"
-    if not os.path.isfile(key):
-        run(["keytool", "-genkeypair", "-keystore", key, "-storepass", "fura-cars", "-alias", "cars", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Fura3DXPlus Cars"])
+    # (Android takes updates only with the same key: the public app's is kept outside git, with its password beside it. Without it, a key made here, for trying the app)
+    key = os.path.expanduser("~/.android/fura3dxplus-cars-release.keystore")
+    word = "file:%s.pass" % key
+    if hooks or not os.path.isfile(key):
+        key, word = TOOLS + "/test.keystore", "pass:fura-cars"
+        print("android: signed with the test key, not for a release")
+        if not os.path.isfile(key):
+            run(["keytool", "-genkeypair", "-keystore", key, "-storepass", "fura-cars", "-alias", "cars", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Fura3DXPlus Cars"])
     out = "%s/%s%s.apk" % (OUT, NAME, "-test" if hooks else "")
-    run([tools + "apksigner", "sign", "--ks", key, "--ks-pass", "pass:fura-cars", "--out", out, w + "/aligned.apk"])
+    run([tools + "apksigner", "sign", "--ks", key, "--ks-pass", word, "--out", out, w + "/aligned.apk"])
     drop(OUT, [os.path.basename(out) + ".idsig"])
     return out, d
 
