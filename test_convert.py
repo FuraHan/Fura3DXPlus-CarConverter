@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Self-check of the converter with a made-up .kn5: a box with four wheels, a skin, a carbon part and a damaged copy. No mod or game data needed."""
+import contextlib
 import io
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -10,6 +12,8 @@ import tempfile
 import types
 import uuid
 import wave
+import zipfile
+from unittest import mock
 
 import numpy as np
 from PIL import Image
@@ -225,6 +229,26 @@ def check_source(d):
     assert re.fullmatch("[0-9A-F]{4}-[0-9A-F]{4}", convert.short_id(seen[0]))
 
 
+def check_zip(d):
+    """a .zip in the Android app's cache goes once it is unpacked, or cannot be; any other stays"""
+    import app
+    cache, other = os.path.join(d, "cache"), os.path.join(d, "cache-not")  # (a name that only begins the same)
+    for where, var, gone in ((cache, cache, True), (other, cache, False), (cache, None, False), (cache, "", False)):
+        for good in (True, False):
+            shutil.rmtree(where, ignore_errors=True)
+            os.makedirs(os.path.join(where, "mods"))
+            path, work = os.path.join(where, "mods", "a.zip"), os.path.join(d, "work")
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("car/car.kn5" if good else "readme.txt", b"no model")
+                z.writestr("car/data.acd", b"")
+            env = {k: v for k, v in os.environ.items() if k != "FURA_CACHE"}
+            with mock.patch.dict(os.environ, dict(env, **({} if var is None else {"FURA_CACHE": var})), clear=True), contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(io.StringIO()):
+                app.list_cars(work, [path])
+            assert ('"car":' in said.getvalue()) == good, said.getvalue()
+            assert os.path.exists(path) != gone, (where, var, good)
+            shutil.rmtree(work)
+
+
 def main():
     check_bases()
     with tempfile.TemporaryDirectory() as d:
@@ -234,6 +258,8 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         check_runner(d)
         check_source(d)
+    with tempfile.TemporaryDirectory() as d:
+        check_zip(d)
     tex = {"paint.png": png((200, 0, 0, 255)), "white.png": png((255, 255, 255, 0)), "dark.png": png((20, 20, 20, 255)), "metal_detail.dds": png((255, 255, 255, 255))}
     wheel = lambda n, x, z: group(n, (x, 0.35, z), [mesh("tyre_" + n, (0.1, 0.35, 0.35), 20, 1)])
     body = b"sc6969" + struct.pack("<II", 5, len(tex)) + b"".join(struct.pack("<I", 1) + text(k) + struct.pack("<I", len(v)) + v for k, v in tex.items()) + \
