@@ -311,7 +311,7 @@ def android(hooks):
     put(OUT + "/build/icon.png", w + "/res/mipmap-xxxhdpi/icon.png")
     run([tools + "aapt2", "compile", "--dir", w + "/res", "-o", w + "/res.zip"])
     run([tools + "aapt2", "link", "-o", w + "/base.apk", "-I", jar, "--manifest", APP + "/android/AndroidManifest.xml", "--min-sdk-version", "29", "--target-sdk-version", "35",
-         "--version-code", "1", "--version-name", "1.0.0", w + "/res.zip"])
+         "--version-code", "2", "--version-name", "1.0.1", w + "/res.zip"])
     run(["javac", "-source", "11", "-target", "11", "-nowarn", "-classpath", jar, "-d", w + "/classes"] + glob.glob(APP + "/android/java/**/*.java", recursive=True))
     run([tools + "d8", "--release", "--min-api", "29", "--lib", jar, "--output", w] + glob.glob(w + "/classes/**/*.class", recursive=True))
     with zipfile.ZipFile(w + "/base.apk", "a", zipfile.ZIP_DEFLATED) as z:

@@ -1,5 +1,5 @@
-Fura3DXPlus Car Converter 1.0
-=============================
+Fura3DXPlus Car Converter 1.0.1
+===============================
 
 Turns car mods made for Assetto Corsa into car packs (.F3DLC) for Fura3DXPlus.
 
