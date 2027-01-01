@@ -168,10 +168,16 @@ class Textures:
             if im is None:
                 self.missing.append(name)
                 return Image.new("RGBA", (8, 8), (90, 90, 90, 255))
+            if opaque:  # (smaller first: a 4096 page with a colour would need 1.5 GB. A see-through one is left to encode16, which looks at its alpha)
+                w, h = im.size
+                while max(w, h) > most:
+                    w, h = max(1, w // 2), max(1, h // 2)
+                if (w, h) != im.size:
+                    im = pack.resize_rgba(im, (w, h)) if colour else im.convert("RGB").resize((w, h), Image.LANCZOS).convert("RGBA")
             if colour:
-                px = np.array(im, float)
+                px = np.array(im, np.float32)
                 a = px[..., 3:] / 255
-                px[..., :3] *= a + (1 - a) * np.array(colour)
+                px[..., :3] *= a + (1 - a) * np.array(colour, np.float32)
                 im = Image.fromarray(px.round().astype(np.uint8))
             if opaque:  # (AC keeps other things than see-through in a solid material's alpha)
                 im.putalpha(255)
