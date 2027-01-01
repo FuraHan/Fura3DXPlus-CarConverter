@@ -11,10 +11,10 @@ use eframe::egui::{self, TextureHandle};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use phone::PHONE;
-use worker::{Base, Event, Found, Info, Job, Mark, Tools};
+use worker::{Base, Event, Found, Info, Job, Mark, Told, Tools};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -77,6 +77,42 @@ struct Run {
     what: String,
     since: Instant,
     stopping: bool,
+    saves: Saves,
+    /// what the converter ended with; the run is over once nothing is being saved either
+    code: Option<i32>,
+}
+
+/// a phone's finished packs on their way into Downloads: a big one takes seconds, in which the window has to go on
+#[derive(Default)]
+struct Saves(Vec<(usize, Told, Receiver<String>)>);
+
+impl Saves {
+    /// `save` in a thread of its own, for the car at this place of the list; it says "" or what went wrong
+    fn start(&mut self, car: usize, told: Told, ctx: &egui::Context, save: impl FnOnce() -> String + Send + 'static) {
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(save());
+            ctx.request_repaint();
+        });
+        self.0.push((car, told, rx));
+    }
+
+    /// those that ended since the last time; a thread that is gone without a word did not save
+    fn ended(&mut self) -> Vec<(usize, Told)> {
+        let mut out = vec![];
+        self.0.retain_mut(|(car, told, rx)| {
+            let text = match rx.try_recv() {
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => "It could not be saved into Downloads.".into(),
+                Ok(text) => text,
+            };
+            let told = std::mem::take(told);
+            out.push((*car, Told { ok: text.is_empty(), text, ..told }));
+            false
+        });
+        out
+    }
 }
 
 /// how the last run ended
@@ -368,7 +404,7 @@ impl App {
                 self.open = None;
                 self.problems.clear();
                 on.iter().for_each(|i| self.cars[*i].state = State::Waiting);
-                self.run = Some(Run { job, cars: on, out, cur: 0, shown: None, part: 0.0, what: String::new(), since: Instant::now(), stopping: false });
+                self.run = Some(Run { job, cars: on, out, cur: 0, shown: None, part: 0.0, what: String::new(), since: Instant::now(), stopping: false, saves: Saves::default(), code: None });
             }
             Err(e) => self.problems.push(("The converter".into(), e)),
         }
@@ -376,10 +412,10 @@ impl App {
 
     fn follow(&mut self, ctx: &egui::Context) {
         let Some(run) = &mut self.run else { return };
-        let (mut said, mut code) = (vec![], None);
+        let (mut said, mut told) = (vec![], vec![]);
         for e in run.job.rx.try_iter() {
             match e {
-                Event::Done(c) => code = Some(c),
+                Event::Done(c) => run.code = Some(c),
                 Event::Err(l) => said.push(l),
                 Event::Out(l) => match worker::mark(&l) {
                     Some(Mark::Car(i)) if i < run.cars.len() => {
@@ -389,26 +425,36 @@ impl App {
                         said.push(format!("--- {}", c.name));
                     }
                     Some(Mark::Bar(p, what)) => (run.part, run.what) = (p, what),
-                    Some(Mark::Told(i, mut t)) if i < run.cars.len() => {
-                        let c = &mut self.cars[run.cars[i]];
+                    Some(Mark::Told(i, t)) if i < run.cars.len() => {
+                        let car = run.cars[i];
                         if PHONE && t.ok {
-                            let pack = run.out.join(format!("{}.F3DLC", c.info.id));
-                            t.text = phone::call("save", &pack.to_string_lossy(), "");
-                            t.ok = t.text.is_empty();
-                            let _ = std::fs::remove_file(pack);
+                            // (the car stays at Working until its pack is in Downloads)
+                            (run.part, run.what) = (1.0, "saving".into());
+                            let pack = run.out.join(format!("{}.F3DLC", self.cars[car].info.id));
+                            run.saves.start(car, t, ctx, move || {
+                                let text = phone::call("save", &pack.to_string_lossy(), "");
+                                let _ = std::fs::remove_file(pack);
+                                text
+                            });
+                        } else {
+                            told.push((car, t));
                         }
-                        if !t.ok {
-                            said.push(format!("{}: {}", c.name, t.text));
-                        }
-                        c.info.code = t.code;
-                        c.state = if t.ok { State::Done(t.notes) } else { State::Failed(t.text) };
                     }
                     Some(_) => {}
                     None => said.push(l),
                 },
             }
         }
-        if let Some(code) = code {
+        told.extend(run.saves.ended());
+        for (car, t) in told {
+            let c = &mut self.cars[car];
+            if !t.ok {
+                said.push(format!("{}: {}", c.name, t.text));
+            }
+            c.info.code = t.code;
+            c.state = if t.ok { State::Done(t.notes) } else { State::Failed(t.text) };
+        }
+        if let Some(code) = run.code.filter(|_| run.saves.0.is_empty()) {
             let run = self.run.take().unwrap();
             phone::call("busy", "", "");
             let mut good = 0;
@@ -436,7 +482,10 @@ impl App {
     fn stop(&mut self) {
         if let Some(r) = self.run.as_mut().filter(|r| !r.stopping) {
             r.stopping = true;
-            r.job.stop();
+            // (once it has ended, its number may be another program's; what is being saved is finished)
+            if r.code.is_none() {
+                r.job.stop();
+            }
         }
     }
 }
@@ -558,6 +607,28 @@ fn no_window(why: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn saves() {
+        let (mut s, ctx) = (Saves::default(), egui::Context::default());
+        let told = |code: &str| Told { ok: true, notes: vec!["a note".into()], code: code.into(), text: String::new() };
+        let wait = |s: &mut Saves| (0..500).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            Some(s.ended()).filter(|e| !e.is_empty())
+        }).expect("a save that ends");
+        let (go, slow) = channel::<String>();
+        s.start(7, told("A"), &ctx, move || slow.recv().unwrap());
+        s.start(8, told("B"), &ctx, || "No room.".into());
+        assert_eq!(wait(&mut s), [(8, Told { ok: false, text: "No room.".into(), ..told("B") })]);
+        assert!(s.ended().is_empty() && s.0.len() == 1, "the slow one is still being saved");
+        go.send(String::new()).unwrap();
+        assert_eq!(wait(&mut s), [(7, told("A"))]);
+        assert!(s.0.is_empty());
+        s.0.push((9, told("C"), channel().1)); // (its thread is gone)
+        assert!(s.ended().iter().all(|(car, t)| *car == 9 && !t.ok && !t.text.is_empty()) && s.0.is_empty());
+    }
+
     #[test]
     fn ids() {
         let taken = ["a", "a_2", &"x".repeat(40)].iter().map(|s| s.to_string()).collect();
