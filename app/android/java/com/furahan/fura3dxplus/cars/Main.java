@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.List;
 
 /** The car converter on Android. The window is the Rust program's (src/, the same as on a PC); this class does what only Java can: choosers, keyboard, Downloads. */
 public class Main extends NativeActivity {
@@ -171,21 +172,17 @@ public class Main extends NativeActivity {
         }
     }
 
-    /** (the name comes from another app: only its last part counts) */
-    private static File inside(File dir, String name) throws IOException {
-        String last = new File(name).getName();
-        if (last.isEmpty() || last.equals("..") || last.equals(".")) throw new IOException("an odd name: " + name);
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no room for " + dir);
-        return new File(dir, last);
+    private File copy(Uri u, File dir, String name) throws IOException {
+        File f = Mod.inside(dir, name);
+        copy(u, f);
+        return f;
     }
 
-    private File copy(Uri u, File dir, String name) throws IOException {
-        File f = inside(dir, name);
-        try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(f)) {
+    private void copy(Uri u, File to) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(to)) {
             if (in == null) throw new IOException("it cannot be opened");
             pump(in, out);
         }
-        return f;
     }
 
     private static void pump(InputStream in, OutputStream out) throws IOException {
@@ -193,17 +190,23 @@ public class Main extends NativeActivity {
         for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
     }
 
-    /** a folder with all that is in it; the folder of the copy */
+    /** a folder with what the converter reads of it (Mod.java); the folder of the copy */
     private File copyTree(Uri tree, String id, File dir) throws IOException {
-        File here = inside(dir, name(DocumentsContract.buildDocumentUriUsingTree(tree, id)));
-        if (!here.mkdirs()) throw new IOException("no room for " + here);
-        try (Cursor c = getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), new String[] {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE}, null, null, null)) {
-            while (c != null && c.moveToNext()) {
-                if (Document.MIME_TYPE_DIR.equals(c.getString(2))) copyTree(tree, c.getString(0), here);
-                else copy(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), here, c.getString(1));
+        return Mod.copy(new Mod.Place() {
+            @Override
+            public List<Mod.Item> list(Mod.Item d) {
+                List<Mod.Item> in = new ArrayList<>();
+                try (Cursor c = getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, d.id), new String[] {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE}, null, null, null)) {
+                    while (c != null && c.moveToNext()) in.add(new Mod.Item(c.getString(0), c.getString(1), Document.MIME_TYPE_DIR.equals(c.getString(2))));
+                }
+                return in;
             }
-        }
-        return here;
+
+            @Override
+            public void copy(Mod.Item f, File to) throws IOException {
+                Main.this.copy(DocumentsContract.buildDocumentUriUsingTree(tree, f.id), to);
+            }
+        }, new Mod.Item(id, name(DocumentsContract.buildDocumentUriUsingTree(tree, id)), true), dir);
     }
 
     /** this app's own file of that name in Downloads (it sees no others) */

@@ -72,6 +72,7 @@ The Android app is signed with a test key that `package.py` makes. A public rele
 - **Linux:** the native parts are built in an Ubuntu 22.04 container, or older systems cannot load them.
 - **`data.acd`** is locked with the name the mod's folder had at first. After a renaming, the name is looked for in `sfx/GUIDs.txt` and the files' names. A wrong name gives text that looks almost right: only a `[SECTION]` line proves it.
 - **Upper and lower case:** mods write `Skins` or `SFX` as they like. Use `acdata.at()`, never a plain path.
+- **A folder on Android** is copied before it is read, and `Mod.java` copies only what the converter opens. A file that the converter reads from now on has to be named there too.
 - **Hidden inner parts** eat the triangles. What is left out before the reduction decides the look more than the reducer's settings: 2.5 % of the picture wrong against 10 %, both at 16,000 triangles.
 - **Paint and reflection:** the number of a material in the pack is the paint's share. 8000 of 10000 means little reflection.
 - **Carbon:** Assetto Corsa multiplies it by a fine pattern where the picture's alpha is 0. Without that, carbon is white.
