@@ -36,4 +36,4 @@ Python 3.12 or newer. A mod with a compressed sound file also needs [vgmstream](
 Linux only. The tools it needs, the tests and how the converter works: [`docs/NOTES.md`](docs/NOTES.md).
 
 ## Licence and credits
-MIT: [`LICENSE`](LICENSE). By FuraHan, with the work of kaiffu on Assetto Corsa mods: [`NOTICE.md`](NOTICE.md).
+MIT: [`LICENSE`](LICENSE). By FuraHan, with the work of [kaiffu](https://github.com/kaiffu207-bit) on Assetto Corsa mods: [`NOTICE.md`](NOTICE.md).
