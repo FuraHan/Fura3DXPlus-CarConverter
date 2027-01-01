@@ -111,7 +111,7 @@ def read(path):
         if len(path) > 200:
             raise BadModel("the model is damaged (nodes too deep)")
         kind, name, children = r.u32(), r.text(), r.count(65536)
-        shown = shown and r.take(1)[0] != 0
+        shown = r.take(1)[0] != 0 and shown  # (in this order: the byte is there under a hidden part too)
         world, me = parent, at
         if kind == 1:
             local = r.floats(16).reshape(4, 4).astype(np.float64)

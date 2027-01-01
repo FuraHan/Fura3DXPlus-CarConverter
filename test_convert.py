@@ -59,10 +59,10 @@ def mesh(name, size, rings, material):
         struct.pack("<I", t.size) + t.tobytes() + struct.pack("<I3I4f", material, 0, 0, 0, 0, 0, 0, 0) + b"\1"
 
 
-def group(name, at, children):
+def group(name, at, children, shown=b"\1"):
     m = np.eye(4, dtype="<f4")
     m[3, :3] = at
-    return struct.pack("<I", 1) + text(name) + struct.pack("<I", len(children)) + b"\1" + m.tobytes() + b"".join(children)
+    return struct.pack("<I", 1) + text(name) + struct.pack("<I", len(children)) + shown + m.tobytes() + b"".join(children)
 
 
 def material(name, tex, detail=None):
@@ -301,7 +301,8 @@ def main():
     wheel = lambda n, x, z: group(n, (x, 0.35, z), [mesh("tyre_" + n, (0.1, 0.35, 0.35), 20, 1)])
     body = b"sc6969" + struct.pack("<II", 5, len(tex)) + b"".join(struct.pack("<I", 1) + text(k) + struct.pack("<I", len(v)) + v for k, v in tex.items()) + \
         struct.pack("<I", 2) + material("body_paint", "paint.png", "metal_detail.dds") + material("carbon tyre", "white.png", "dark.png") + \
-        group("root", (0, 0, 0), [mesh("shell", (0.9, 0.5, 2.2), 60, 0), wheel("WHEEL_LF", 0.8, 1.3), wheel("WHEEL_RF", -0.8, 1.3),
+        group("root", (0, 0, 0), [group("off", (0, 0, 0), [group("deep", (0, 0, 0), [mesh("unseen", (3, 3, 3), 20, 0)])], b"\0"),
+                                  mesh("shell", (0.9, 0.5, 2.2), 60, 0), wheel("WHEEL_LF", 0.8, 1.3), wheel("WHEEL_RF", -0.8, 1.3),
                                   wheel("WHEEL_LR", 0.8, -1.3), wheel("WHEEL_RR", -0.8, -1.3)])
     with tempfile.TemporaryDirectory() as d:
         mod = os.path.join(d, "mod")
@@ -313,6 +314,8 @@ def main():
                 f.write(png((255, 0, 0, 255) if s == "a" else (0, 0, 255, 255)))
         with open(os.path.join(mod, "car.kn5"), "wb") as f:
             f.write(body)
+        # what is under a hidden part is read past, and left out
+        assert [m.name for m in kn5.read(os.path.join(mod, "car.kn5")).meshes] == ["shell"] + ["tyre_WHEEL_" + w for w in ("LF", "RF", "LR", "RR")]
         # a stand-in for the stock car: only its reflection picture is taken
         tri = np.zeros(3, pack.VERTEX_LIT)
         tri["pos"] = np.eye(3)
