@@ -1,4 +1,5 @@
 """Reads Assetto Corsa .kn5 models (version 5 and 6). The layout is taken from the v55 converter's tools/ac_to_s3dx.py."""
+import mmap
 import struct
 from dataclasses import dataclass, field
 
@@ -37,7 +38,7 @@ class Mesh:
 @dataclass
 class Model:
     version: int
-    textures: dict   # name -> file bytes
+    textures: dict   # name -> file bytes (a view into the mapped model)
     materials: list
     meshes: list
     nodes: dict      # name -> world matrix (the first of a name)
@@ -65,7 +66,7 @@ class _Reader:
         return n
 
     def text(self):
-        return self.take(self.count(4096)).decode("utf-8", "replace")
+        return str(self.take(self.count(4096)), "utf-8", "replace")
 
     def floats(self, n):
         return np.frombuffer(self.take(4 * n), "<f4")
@@ -73,7 +74,10 @@ class _Reader:
 
 def read(path):
     with open(path, "rb") as f:
-        r = _Reader(f.read())
+        try:  # (mapped, not read: the pictures are most of it, and stay in the file until one is opened)
+            r = _Reader(memoryview(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)))
+        except ValueError:  # (an empty file cannot be mapped)
+            raise BadModel("the model is empty") from None
     if r.take(6) != b"sc6969":
         raise BadModel("not a .kn5 model, or one its maker has locked")
     version = r.u32()
