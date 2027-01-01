@@ -71,6 +71,7 @@ The Android app is signed with a test key that `package.py` makes. A public rele
 - **vgmstream** refuses a sound bank with anything behind it: `sound.py` cuts it to its length.
 - **Linux:** the native parts are built in an Ubuntu 22.04 container, or older systems cannot load them.
 - **`data.acd`** is locked with the name the mod's folder had at first. After a renaming, the name is looked for in `sfx/GUIDs.txt` and the files' names. A wrong name gives text that looks almost right: only a `[SECTION]` line proves it.
+- **Locked models:** a `.kn5` encrypted with Custom Shaders Patch ends with `__AC_SHADERS_PATCH_KN5ENC_v1__` and otherwise reads like any other. Its corners and normals are scrambled and its pictures are 70 bytes each: the car came out as a crumpled shell. `kn5.py` refuses it. That is the maker's choice, so we do not decrypt it.
 - **Upper and lower case:** mods write `Skins` or `SFX` as they like. Use `acdata.at()`, never a plain path.
 - **A folder on Android** is copied before it is read, and `Mod.java` copies only what the converter opens. A file that the converter reads from now on has to be named there too.
 - **Hidden inner parts** eat the triangles. What is left out before the reduction decides the look more than the reducer's settings: 2.5 % of the picture wrong against 10 %, both at 16,000 triangles.

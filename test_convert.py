@@ -340,8 +340,8 @@ def main():
                 n, box = tris[g]
                 assert most // 2 < n <= most, (hex(g), n)
                 assert (box[0] > 0) == (k in (0, 2)) and (box[2] > 0) == (k < 2) and abs(box[1] + 3.517) < 0.2, (hex(g), box)
-        # a cut-off or damaged model is refused, never read past its end
-        for bad in (body[:len(body) // 2], body[:-3], b"sc6969" + b"\xff" * 64, b"PK", b""):
+        # a cut-off, damaged or encrypted model is refused, never read past its end
+        for bad in (body[:len(body) // 2], body[:-3], b"sc6969" + b"\xff" * 64, b"PK", b"", body + bytes(99) + b"__AC_SHADERS_PATCH_KN5ENC_v1__" + bytes(12)):
             p = os.path.join(d, "bad.kn5")
             with open(p, "wb") as f:
                 f.write(bad)

@@ -78,6 +78,8 @@ def read(path):
             r = _Reader(memoryview(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)))
         except ValueError:  # (an empty file cannot be mapped)
             raise BadModel("the model is empty") from None
+    if b"__AC_SHADERS_PATCH_KN5ENC" in bytes(r.d[-64:]):  # (the rest reads like any model, but its corners and normals are scrambled)
+        raise BadModel("its maker has locked this model (encrypted with Custom Shaders Patch), so it cannot be converted")
     if r.take(6) != b"sc6969":
         raise BadModel("not a .kn5 model, or one its maker has locked")
     version = r.u32()
