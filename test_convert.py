@@ -125,6 +125,7 @@ def check_sound(d):
     times, _, mix = sound.preview(data, os.path.join(d, "x.wav"))
     part = mix[(times > 0.1) & (times < 0.9)]  # at the idle, 1000 rpm, off the gas: the second loop's 50 Hz, recorded at 2000
     assert np.argmax(np.abs(np.fft.rfft(part))) * 44100 / len(part) < 26, "the pitch does not follow the revs"
+    check_fsb(d, path, good, data)
     for bad in (good[:300], good[:len(good) // 2], good[:len(good) - 9000], b"RIFF" + bytes(50), good.replace(b"rpms", b"nope")):
         with open(path, "wb") as f:
             f.write(bad)
@@ -133,6 +134,42 @@ def check_sound(d):
         except sound.NoSound:
             continue
         raise AssertionError("a damaged bank was taken")
+
+
+def check_fsb(d, path, good, data):
+    """the same bank, called compressed: vgmstream's place is taken by a script. One .fsb for all loops, the same sound, nothing left behind"""
+    at = good.index(b"FSB5") + 24
+    with open(path, "wb") as f:
+        f.write(good[:at] + struct.pack("<I", 15) + good[at + 4:] + bytes(64))
+    tool, seen, tmp = (os.path.join(d, n) for n in ("vgmstream-cli", "seen.txt", "tmp"))
+    with open(tool, "w") as f:
+        f.write("""#!%s
+import os, sys, wave
+k, out, fsb = int(sys.argv[3]) - 1, sys.argv[5], sys.argv[6]
+with open(fsb, "rb") as f:
+    b = f.read()
+with open(%r, "a") as f:
+    f.write("%%s %%d %%d %%d\\n" %% (fsb, os.stat(fsb).st_mtime_ns, len(b), os.path.exists(out)))
+with wave.open(out, "wb") as w:
+    w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000), w.writeframes(b[76 + 16000 * k:][:16000])
+sys.exit(k == int(os.environ.get("FAIL", -1)))
+""" % (sys.executable, seen))
+    os.chmod(tool, 0o755)
+    os.makedirs(tmp)
+    with mock.patch.dict(os.environ, {"FURA_VGMSTREAM": tool}), mock.patch.object(tempfile, "tempdir", tmp):
+        assert sound.make(d, 1000, 8000)[0] == data, "another sound by way of the .fsb"
+        with open(seen) as f:
+            lines = f.read().splitlines()
+        assert len(lines) == 2 and len(set(lines)) == 1 and lines[0].endswith(" %d 0" % (76 + 32000)), lines
+        assert not os.listdir(tmp)
+        for env, error in (({"FAIL": "0"}, sound.NoSound), ({"FAIL": "1"}, sound.NoSound), ({}, KeyboardInterrupt)):
+            with mock.patch.dict(os.environ, env), mock.patch.object(sound, "_loop", side_effect=error) if not env else contextlib.nullcontext():
+                try:
+                    sound.make(d, 1000, 8000)
+                except error:
+                    assert not os.listdir(tmp), "the .fsb was left behind"
+                    continue
+                raise AssertionError("a failure was not told")
 
 
 def check_gauge(d):

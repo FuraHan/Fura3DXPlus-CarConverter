@@ -54,7 +54,7 @@ class Bank:
     def __init__(self, path, guids):
         with open(path, "rb") as f:
             d = self.data = f.read()
-        self.path = path
+        self.path, self.tmp, self.alone = path, None, ""
         if d[:4] != b"RIFF" or d[8:12] != b"FEV ":
             raise NoSound("its bank is not FMOD Studio's")
         top = _chunks(d, 12, min(len(d), 8 + struct.unpack_from("<I", d, 4)[0]))
@@ -134,15 +134,32 @@ class Bank:
         tool = next((t for t in (os.environ.get("FURA_VGMSTREAM", ""), here, here + ".exe") if os.path.isfile(t)), None) or shutil.which("vgmstream-cli")  # (Android has it elsewhere)
         if not tool:
             raise NoSound("its sound is compressed: put vgmstream-cli (vgmstream.org) into %s" % os.path.dirname(here))
-        with tempfile.TemporaryDirectory() as tmp:
-            fsb, out = os.path.join(tmp, "a.fsb"), os.path.join(tmp, "a.wav")
-            with open(fsb, "wb") as f:
-                f.write(self.data[self.fsb:self.end])  # (vgmstream refuses it with anything behind it)
+        fsb = self._fsb()
+        out = os.path.join(self.tmp.name, "a.wav")
+        try:
             if subprocess.run([tool, "-i", "-s", str(k + 1), "-o", out, fsb], capture_output=True).returncode:  # (-i: once, no loop)
                 raise NoSound("vgmstream-cli cannot read its sound")
             with wave.open(out) as w:
                 ch, rate = w.getnchannels(), w.getframerate()
                 return rate, np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, ch).mean(1) / 32768.0
+        finally:
+            if os.path.exists(out):  # (the next one must not find this one's)
+                os.remove(out)
+
+    def _fsb(self):
+        """the bank's samples as a file of their own for vgmstream, written once; close() takes it away"""
+        if not self.alone:
+            self.tmp = self.tmp or tempfile.TemporaryDirectory()
+            path = os.path.join(self.tmp.name, "a.fsb")
+            with open(path, "wb") as f:
+                f.write(memoryview(self.data)[self.fsb:self.end])  # (vgmstream refuses it with anything behind it)
+            self.alone = path
+        return self.alone
+
+    def close(self):
+        if self.tmp:
+            self.tmp.cleanup()
+        self.tmp, self.alone = None, ""
 
     def level(self, what, param, x, up=None):
         """how loud the parameter's curves on an instrument or a bus make it at x (1 where it has none)"""
@@ -252,6 +269,8 @@ def make(folder, idle, limiter, event="engine_ext"):
         shots = [x * 0.7 / max(np.abs(x).max(), 1e-4) for x in shots]
     except BROKEN as e:
         raise e if isinstance(e, NoSound) else NoSound("its bank cannot be read (%s)" % e)
+    finally:
+        bank.close()
     turbo = any(name.startswith("bov") for l in bank.ctrl.values() for name, _, _ in l)
     out = [struct.pack("<4sHHIff", b"F3S1", len(loops), len(shots), int(turbo), idle, limiter)]
     for x, root, a, t in loops:
