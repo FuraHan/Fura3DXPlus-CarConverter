@@ -131,7 +131,7 @@ def tree(system, d):
     put(os.path.join(HERE, "fonts", "Saira.ttf"), con + "/fonts/Saira.ttf")
     os.makedirs(con + "/meshopt")
     if system == "windows":
-        run(["x86_64-w64-mingw32-g++", "-O2", "-shared", "-static", "-s", '-DMESHOPTIMIZER_API=extern "C" __declspec(dllexport)', "-o", con + "/meshopt/simplify.dll", "allocator.cpp", "simplifier.cpp"], cwd=HERE + "/meshopt")  # (by name: a full path would be in it)
+        run(["x86_64-w64-mingw32-g++", "-O2", "-shared", "-static", "-s", '-DMESHOPTIMIZER_API=extern "C" __declspec(dllexport)', "-o", con + "/meshopt/simplify.dll", "allocator.cpp", "simplifier.cpp", "seen.cpp"], cwd=HERE + "/meshopt")  # (by name: a full path would be in it)
     if system == "android":
         shutil.move(d + "/lib/simplify.so", con + "/meshopt/simplify.so")
     else:

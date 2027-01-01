@@ -3,6 +3,7 @@ and texture places."""
 import ctypes
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -12,12 +13,14 @@ PROTECT = 2
 _lib = None
 
 
-def _simplify():
+def _native():
     global _lib
     if _lib is None:
-        _lib = ctypes.CDLL(os.path.join(HERE, "meshopt", "simplify.dll" if sys.platform == "win32" else "simplify.so")).meshopt_simplifyWithAttributes
-        P, Z = ctypes.c_void_p, ctypes.c_size_t
-        _lib.restype, _lib.argtypes = Z, [P, P, Z, P, Z, Z, P, Z, P, Z, P, Z, ctypes.c_float, ctypes.c_uint, P]
+        _lib = ctypes.CDLL(os.path.join(HERE, "meshopt", "simplify.dll" if sys.platform == "win32" else "simplify.so"))
+        P, Z, D = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double
+        f = _lib.meshopt_simplifyWithAttributes
+        f.restype, f.argtypes = Z, [P, P, Z, P, Z, Z, P, Z, P, Z, P, Z, ctypes.c_float, ctypes.c_uint, P]
+        _lib.fura_seen.restype, _lib.fura_seen.argtypes = None, [P, P, P, Z, P, D, D, ctypes.c_int, P]
     return _lib
 
 
@@ -42,7 +45,7 @@ def reduce(pos, nor, uv, mat, tris, target, weld=1e-3, w_nor=0.25, w_uv=0.5, opt
         weight = np.array([w_nor] * 3 + [w_uv] * 2, np.float32)
         idx, out, err = f.astype(np.uint32).reshape(-1).copy(), np.zeros(f.size, np.uint32), ctypes.c_float()
         for how in (options, options & ~PRUNE):  # (pruning can throw a whole part away in one step: a wheel was gone)
-            n = _simplify()(out.ctypes.data, idx.ctypes.data, idx.size, p.ctypes.data, len(p), 12, attr.ctypes.data, 20, weight.ctypes.data, 5,
+            n = _native().meshopt_simplifyWithAttributes(out.ctypes.data, idx.ctypes.data, idx.size, p.ctypes.data, len(p), 12, attr.ctypes.data, 20, weight.ctypes.data, 5,
                             lock.ctypes.data, int(target) * 3, 1e9, how, ctypes.byref(err))
             if n > target * 3 * 0.8:
                 break
@@ -66,17 +69,7 @@ def unseen(pos, tris, size=260):
     # points on each triangle, more on a longer one
     longest = np.sqrt(np.maximum(np.maximum(((b - a) ** 2).sum(1), ((c - a) ** 2).sum(1)), ((c - b) ** 2).sum(1)))
     n = np.clip(np.ceil(1.5 * longest / step).astype(int) + 1, 2, 500)
-    pts, own = [], []
-    for k in np.unique(n):
-        sel = np.nonzero(n == k)[0]
-        i, j = np.meshgrid(np.arange(k), np.arange(k))
-        keep = i + j < k
-        u, v = (i[keep] + 1 / 3) / k, (j[keep] + 1 / 3) / k
-        q = a[sel][:, None] * (1 - u - v)[None, :, None] + b[sel][:, None] * u[None, :, None] + c[sel][:, None] * v[None, :, None]
-        pts.append(q.reshape(-1, 3))
-        own.append(np.repeat(sel, len(u)))
-    pts, own = np.concatenate(pts), np.concatenate(own)
-    seen = np.zeros(len(tris), bool)
+    views = []
     for x in (-1, 0, 1):
         for y in (-1, 0):  # (the way the eye looks: never up)
             for z in (-1, 0, 1):
@@ -85,14 +78,15 @@ def unseen(pos, tris, size=260):
                 d = np.array([x, y, z], float) / np.sqrt(x * x + y * y + z * z)
                 side = np.cross(d, [0, 1, 0] if abs(d[1]) < 0.9 else [1, 0, 0])
                 side /= np.linalg.norm(side)
-                up = np.cross(side, d)
-                keep = (face @ d < 0)[own]  # (backs are not drawn)
-                q, o = pts[keep], own[keep]
-                at = ((q @ side + half) / step).astype(int).clip(0, size) * (size + 1) + ((q @ up + half) / step).astype(int).clip(0, size)
-                depth = q @ d
-                front = np.full((size + 1) ** 2, 9e9)
-                np.minimum.at(front, at, depth)
-                seen[o[depth <= front[at]]] = True
+                views.append(np.r_[d, side, np.cross(side, d)])
+    corners, n, look = np.ascontiguousarray(p[tris]), n.astype(np.int32), _native().fura_seen
+
+    def one(v):
+        out = np.zeros(len(tris), np.uint8)
+        look(corners.ctypes.data, face.ctypes.data, n.ctypes.data, len(tris), v.ctypes.data, half, step, size, out.ctypes.data)
+        return out
+    with ThreadPoolExecutor(os.cpu_count()) as pool:  # (ctypes lets the other threads run)
+        seen = np.any(list(pool.map(one, views)), axis=0)
     # what touches a seen one stays too, else pinholes open between the picture's points
     _, place = np.unique(np.round(pos * 1000).astype(np.int64), axis=0, return_inverse=True)
     corners = place.reshape(-1)[tris]

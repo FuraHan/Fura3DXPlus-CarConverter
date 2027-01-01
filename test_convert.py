@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Self-check of the converter with a made-up .kn5: a box with four wheels, a skin, a carbon part and a damaged copy. No mod or game data needed."""
+import contextlib
 import io
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -10,6 +12,8 @@ import tempfile
 import types
 import uuid
 import wave
+import zipfile
+from unittest import mock
 
 import numpy as np
 from PIL import Image
@@ -121,6 +125,7 @@ def check_sound(d):
     times, _, mix = sound.preview(data, os.path.join(d, "x.wav"))
     part = mix[(times > 0.1) & (times < 0.9)]  # at the idle, 1000 rpm, off the gas: the second loop's 50 Hz, recorded at 2000
     assert np.argmax(np.abs(np.fft.rfft(part))) * 44100 / len(part) < 26, "the pitch does not follow the revs"
+    check_fsb(d, path, good, data)
     for bad in (good[:300], good[:len(good) // 2], good[:len(good) - 9000], b"RIFF" + bytes(50), good.replace(b"rpms", b"nope")):
         with open(path, "wb") as f:
             f.write(bad)
@@ -129,6 +134,42 @@ def check_sound(d):
         except sound.NoSound:
             continue
         raise AssertionError("a damaged bank was taken")
+
+
+def check_fsb(d, path, good, data):
+    """the same bank, called compressed: vgmstream's place is taken by a script. One .fsb for all loops, the same sound, nothing left behind"""
+    at = good.index(b"FSB5") + 24
+    with open(path, "wb") as f:
+        f.write(good[:at] + struct.pack("<I", 15) + good[at + 4:] + bytes(64))
+    tool, seen, tmp = (os.path.join(d, n) for n in ("vgmstream-cli", "seen.txt", "tmp"))
+    with open(tool, "w") as f:
+        f.write("""#!%s
+import os, sys, wave
+k, out, fsb = int(sys.argv[3]) - 1, sys.argv[5], sys.argv[6]
+with open(fsb, "rb") as f:
+    b = f.read()
+with open(%r, "a") as f:
+    f.write("%%s %%d %%d %%d\\n" %% (fsb, os.stat(fsb).st_mtime_ns, len(b), os.path.exists(out)))
+with wave.open(out, "wb") as w:
+    w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000), w.writeframes(b[76 + 16000 * k:][:16000])
+sys.exit(k == int(os.environ.get("FAIL", -1)))
+""" % (sys.executable, seen))
+    os.chmod(tool, 0o755)
+    os.makedirs(tmp)
+    with mock.patch.dict(os.environ, {"FURA_VGMSTREAM": tool}), mock.patch.object(tempfile, "tempdir", tmp):
+        assert sound.make(d, 1000, 8000)[0] == data, "another sound by way of the .fsb"
+        with open(seen) as f:
+            lines = f.read().splitlines()
+        assert len(lines) == 2 and len(set(lines)) == 1 and lines[0].endswith(" %d 0" % (76 + 32000)), lines
+        assert not os.listdir(tmp)
+        for env, error in (({"FAIL": "0"}, sound.NoSound), ({"FAIL": "1"}, sound.NoSound), ({}, KeyboardInterrupt)):
+            with mock.patch.dict(os.environ, env), mock.patch.object(sound, "_loop", side_effect=error) if not env else contextlib.nullcontext():
+                try:
+                    sound.make(d, 1000, 8000)
+                except error:
+                    assert not os.listdir(tmp), "the .fsb was left behind"
+                    continue
+                raise AssertionError("a failure was not told")
 
 
 def check_gauge(d):
@@ -225,6 +266,26 @@ def check_source(d):
     assert re.fullmatch("[0-9A-F]{4}-[0-9A-F]{4}", convert.short_id(seen[0]))
 
 
+def check_zip(d):
+    """a .zip in the Android app's cache goes once it is unpacked, or cannot be; any other stays"""
+    import app
+    cache, other = os.path.join(d, "cache"), os.path.join(d, "cache-not")  # (a name that only begins the same)
+    for where, var, gone in ((cache, cache, True), (other, cache, False), (cache, None, False), (cache, "", False)):
+        for good in (True, False):
+            shutil.rmtree(where, ignore_errors=True)
+            os.makedirs(os.path.join(where, "mods"))
+            path, work = os.path.join(where, "mods", "a.zip"), os.path.join(d, "work")
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("car/car.kn5" if good else "readme.txt", b"no model")
+                z.writestr("car/data.acd", b"")
+            env = {k: v for k, v in os.environ.items() if k != "FURA_CACHE"}
+            with mock.patch.dict(os.environ, dict(env, **({} if var is None else {"FURA_CACHE": var})), clear=True), contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(io.StringIO()):
+                app.list_cars(work, [path])
+            assert ('"car":' in said.getvalue()) == good, said.getvalue()
+            assert os.path.exists(path) != gone, (where, var, good)
+            shutil.rmtree(work)
+
+
 def main():
     check_bases()
     with tempfile.TemporaryDirectory() as d:
@@ -234,6 +295,8 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         check_runner(d)
         check_source(d)
+    with tempfile.TemporaryDirectory() as d:
+        check_zip(d)
     tex = {"paint.png": png((200, 0, 0, 255)), "white.png": png((255, 255, 255, 0)), "dark.png": png((20, 20, 20, 255)), "metal_detail.dds": png((255, 255, 255, 255))}
     wheel = lambda n, x, z: group(n, (x, 0.35, z), [mesh("tyre_" + n, (0.1, 0.35, 0.35), 20, 1)])
     body = b"sc6969" + struct.pack("<II", 5, len(tex)) + b"".join(struct.pack("<I", 1) + text(k) + struct.pack("<I", len(v)) + v for k, v in tex.items()) + \
@@ -278,7 +341,7 @@ def main():
                 assert most // 2 < n <= most, (hex(g), n)
                 assert (box[0] > 0) == (k in (0, 2)) and (box[2] > 0) == (k < 2) and abs(box[1] + 3.517) < 0.2, (hex(g), box)
         # a cut-off or damaged model is refused, never read past its end
-        for bad in (body[:len(body) // 2], body[:-3], b"sc6969" + b"\xff" * 64, b"PK"):
+        for bad in (body[:len(body) // 2], body[:-3], b"sc6969" + b"\xff" * 64, b"PK", b""):
             p = os.path.join(d, "bad.kn5")
             with open(p, "wb") as f:
                 f.write(bad)

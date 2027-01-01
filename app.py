@@ -85,6 +85,16 @@ def unpack(path, work):
         return out
 
 
+def drop_copy(path):
+    """Android: the app's own copy of a .zip goes once its cars are unpacked, or cannot be. Only that app sets FURA_CACHE, so a person's file stays"""
+    cache = os.environ.get("FURA_CACHE")
+    if cache and os.path.realpath(path).startswith(os.path.join(os.path.realpath(cache), "")):
+        try:
+            os.remove(path)
+        except OSError:
+            traceback.print_exc()
+
+
 def plain_picture(im, path):
     with open(path, "wb") as f:
         f.write(struct.pack("<II", *im.size) + im.convert("RGBA").tobytes())
@@ -142,7 +152,10 @@ def list_cars(work, mods):
             elif not os.path.exists(mod):
                 raise SystemExit("it is not there any more")
             else:
-                cars = unpack(mod, work)
+                try:
+                    cars = unpack(mod, work)
+                finally:
+                    drop_copy(mod)
         except (Exception, SystemExit) as e:
             if not isinstance(e, SystemExit):
                 traceback.print_exc()
