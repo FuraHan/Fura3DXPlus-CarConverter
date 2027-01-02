@@ -1,5 +1,5 @@
 """The game's cars a pack can drive as: (its model's name, name, gears, power). In the car select's order: of two that fit as well, the first is taken.
-Not the Gemballas, which some versions of the game do not have. test_convert.py compares this with the game's own table where that is there."""
+Not the Gemballas, which some versions of the game do not have. Not the hidden cars (Special Vehicles) either: the game refuses a pack that drives as one. test_convert.py compares this with the game's own table where that is there."""
 CARS = [
     ("maz_NCEC", "Mazda MX-5 [NCEC]", 6, 170),
     ("maz_SE3P", "Mazda RX-8 [SE3P]", 6, 250),
@@ -38,12 +38,4 @@ CARS = [
     ("toy_JZX100", "Toyota Chaser [JZX100]", 5, 280),
     ("toy_UCF10", "Toyota Celsior [UCF10]", 4, 260),
     ("toy_JZS161", "Toyota Aristo [JZS161]", 4, 280),
-    ("toy_NZE121", "Toyota Corolla", 5, 120),
-    ("toy_KZH100G", "Toyota Hiace", 4, 120),
-    ("sub_RC2", "Subaru R2", 5, 64),
-    ("toy_JZS161_taxi", "Toyota Aristo, taxi", 4, 280),
-    ("toy_UCF10_taxi", "Toyota Celsior, taxi", 4, 260),
-    ("maz_GG3P_school", "Mazda Atenza, driving school", 6, 272),
-    ("toy_KZH100G_hilift", "Toyota Hiace, high lift", 4, 120),
-    ("nis_R35_specV", "Nissan GT-R SpecV [R35]", 6, 350),
 ]
