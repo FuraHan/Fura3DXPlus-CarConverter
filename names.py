@@ -1,6 +1,8 @@
 """The pictures a car needs in the menus, in the sizes and the look of the game's own: the file src/cardlc.c reads (its numbers are there)."""
+import functools
 import os
 import struct
+import unicodedata
 import zlib
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -18,6 +20,19 @@ def font(px, weight):
     f = ImageFont.truetype(FONT, px)
     f.set_variation_by_axes([weight])
     return f
+
+
+@functools.cache
+def _has(c):
+    """whether the font has this letter: one it lacks is drawn as the same empty box as U+FFFF, which is no letter"""
+    f = font(32, 900)
+    return bytes(f.getmask(c)) != bytes(f.getmask("\uffff"))
+
+
+def drawable(text):
+    """what the font can draw of it, in one line; "" if no letter or number is left"""
+    text = "".join(c if _has(c) else "".join(filter(_has, unicodedata.normalize("NFKC", c))) for c in " ".join(text.split()))
+    return " ".join(text.split()) if any(c.isalnum() for c in text) else ""
 
 
 def split(words):

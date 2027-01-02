@@ -26,7 +26,7 @@ A `.F3DLC` is a `.zip` with:
 - `names.bin`: the pictures for the menus and the dials.
 - `sound.bin`: the engine, if the mod's could be read.
 
-**Base car.** The car drives as one of the game's own: the one with the nearest number of gears, then the nearest power. The reflection picture is taken from that car in the game, not put into the pack.
+**Base car.** The car drives as one of the game's own: the one with the nearest number of gears, then the nearest power. The game's hidden cars (Special Vehicles) are not among them, as the game refuses a pack that drives as one. So a weak car can be quicker than it should be. The reflection picture is taken from that car in the game, not put into the pack.
 
 **ID** (`car_source`). The start of the SHA-256 of the mod's biggest `.kn5`. It is the same from a `.zip` or a folder, whatever name is chosen, so a versus shows the same mod to everyone who has it. Another version of a mod has another ID.
 
@@ -72,6 +72,7 @@ The Android app is signed with the release key, `~/.android/fura3dxplus-cars-rel
 - **Linux:** the native parts are built in an Ubuntu 22.04 container, or older systems cannot load them.
 - **`data.acd`** is locked with the name the mod's folder had at first. After a renaming, the name is looked for in `sfx/GUIDs.txt` and the files' names. A wrong name gives text that looks almost right: only a `[SECTION]` line proves it.
 - **Locked models:** a `.kn5` encrypted with Custom Shaders Patch ends with `__AC_SHADERS_PATCH_KN5ENC_v1__` and otherwise reads like any other. Its corners and normals are scrambled and its pictures are 70 bytes each: the car came out as a crumpled shell. `kn5.py` refuses it. That is the maker's choice, so we do not decrypt it.
+- **Letters the menus do not have:** Libre Franklin has no Japanese, Chinese or Korean. Such letters are left out of a name. If nothing is left, the car or paint is called by its folder, and the converter says so.
 - **Upper and lower case:** mods write `Skins` or `SFX` as they like. Use `acdata.at()`, never a plain path.
 - **A folder on Android** is copied before it is read, and `Mod.java` copies only what the converter opens. A file that the converter reads from now on has to be named there too.
 - **Hidden inner parts** eat the triangles. What is left out before the reduction decides the look more than the reducer's settings: 2.5 % of the picture wrong against 10 %, both at 16,000 triangles.

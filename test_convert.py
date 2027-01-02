@@ -2,6 +2,7 @@
 """Self-check of the converter with a made-up .kn5: a box with four wheels, a skin, a carbon part and a damaged copy. No mod or game data needed."""
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -25,6 +26,7 @@ sys.path[1:1] = [os.path.join(GAME, "tools", "stage"), os.path.join(GAME, "tools
 import acdata  # noqa: E402
 import dials  # noqa: E402
 import kn5  # noqa: E402
+import names  # noqa: E402
 import pack  # noqa: E402
 import runner  # noqa: E402
 import sound  # noqa: E402
@@ -59,8 +61,8 @@ def mesh(name, size, rings, material):
         struct.pack("<I", t.size) + t.tobytes() + struct.pack("<I3I4f", material, 0, 0, 0, 0, 0, 0, 0) + b"\1"
 
 
-def group(name, at, children, shown=b"\1"):
-    m = np.eye(4, dtype="<f4")
+def group(name, at, children, shown=b"\1", scale=(1, 1, 1)):
+    m = np.diag(np.array((*scale, 1), "<f4"))
     m[3, :3] = at
     return struct.pack("<I", 1) + text(name) + struct.pack("<I", len(children)) + shown + m.tobytes() + b"".join(children)
 
@@ -73,16 +75,82 @@ def material(name, tex, detail=None):
         b"".join(text(k) + struct.pack("<I", 0) + text(v) for k, v in slots.items())
 
 
+def model(tex, materials, children):
+    return b"sc6969" + struct.pack("<II", 5, len(tex)) + b"".join(struct.pack("<I", 1) + text(k) + struct.pack("<I", len(v)) + v for k, v in tex.items()) + \
+        struct.pack("<I", len(materials)) + b"".join(materials) + group("root", (0, 0, 0), children)
+
+
+def check_words():
+    """power as makers write it, and a ui_car.json whose values are of another kind"""
+    for bhp, want in (("1,200 bhp", 1200), ("1.200 bhp", 1200), ("1 200 bhp", 1200), ("V12 600bhp", 600), ("300bhp", 300), ("300.5 bhp", 300.5), ("300,5 bhp", 300.5),
+                      ("6.2 V8 700 hp", 700), ("450 bhp @ 7000 rpm", 450), ("1.200", 1200), (600, 600), ("--", 0)):
+        assert acdata.power({"specs": {"bhp": bhp}}) == want, (bhp, acdata.power({"specs": {"bhp": bhp}}))
+    assert acdata.power({"specs": "300bhp"}) == acdata.power({"specs": [1]}) == acdata.power({}) == 0
+    assert acdata.dial({"tags": 5}) == acdata.dial({"tags": None}) == "standard"
+    for name, want in (("GT-R 日産", "GT-R"), ("日産", ""), ("（日産）", ""), ("ＧＴ－Ｒ", "GT-R"), ("a\nb\r\n c", "a b c"), ("Citroën", "Citroën")):
+        assert names.drawable(name) == want, (name, names.drawable(name))
+
+
+def check_odd_mods(d):
+    """whole mods that stopped the converter: parts scaled to nothing, a lighter model without wheels, names with a line break or in Japanese"""
+    import app
+    import convert
+    mats = [material("body_paint", "paint.png"), material("tyre", "paint.png")]
+    wheels = lambda extra=(), name="tyre": [group(c, (x, 0.35, z), [mesh(name, (0.1, 0.35, 0.35), 20, 1), *extra]) for c, x, z in
+                                            (("WHEEL_LF", 0.8, 1.3), ("WHEEL_RF", -0.8, 1.3), ("WHEEL_LR", 0.8, -1.3), ("WHEEL_RR", -0.8, -1.3))]
+    shell = lambda name: mesh(name, (0.9, 0.5, 2.2), 125, 0)
+    gone = group("gone", (0, -50, 0), [mesh("nothing", (1, 1, 1), 20, 0)], scale=(0, 0, 0))
+    flat = group("flat", (0, 0.6, 0), [mesh("sheet", (1, 1, 1), 20, 0)], scale=(1, 0, 1))
+    files = {"car.kn5": model({"paint.png": png((200, 0, 0, 255))}, mats, [shell("one"), shell("two"), gone, flat] + wheels([gone])),
+             "lod_none.kn5": model({}, mats, [shell("one")]), "lod_blur.kn5": model({}, mats, [shell("one")] + wheels(name="rim_blur"))}
+    folder = os.path.join(d, "my_car")
+    for k, name in enumerate(("Line\nbreak", "赤", "赤 Red")):
+        os.makedirs(os.path.join(folder, "skins", "%d_paint" % k))
+        with open(os.path.join(folder, "skins", "%d_paint" % k, "ui_skin.json"), "w", encoding="utf-8") as f:
+            json.dump({"skinname": name}, f)
+    os.makedirs(os.path.join(folder, "ui"))
+    for name, data in files.items():
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(data)
+    assert {m.name for m in convert.find_model(folder).meshes} > {"two", "tyre"}, "a model without wheels was taken"
+    with open(os.path.join(folder, "good_lod.kn5"), "wb") as f:
+        f.write(model({}, mats, [shell("one")] + wheels()))
+    assert "two" not in {m.name for m in convert.find_model(folder).meshes}, "the lighter model was not taken"
+    os.remove(os.path.join(folder, "good_lod.kn5"))
+    # the sheet's normals: up and down, not lost
+    sheet = [(m, 0) for m in convert.find_model(folder).meshes if m.name == "sheet"]
+    _, nor, _, _, _ = convert.gather(sheet, np.zeros(3), 1)
+    assert len(sheet) == 1 and np.isfinite(nor).all() and (np.abs(nor[:, 1]) > 0.99).mean() > 0.9, nor
+    for name, drawn, note in (("スカイライン", "my_car", True), ("GT-R 日産", "GT-R", True), ("Two\nlines", "Two lines", False)):
+        with open(os.path.join(folder, "ui", "ui_car.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": name, "specs": "300bhp", "tags": 5}, f)
+        with mock.patch.object(names, "write", wraps=names.write) as wrote, contextlib.redirect_stdout(io.StringIO()):
+            pack_ = convert.make_pack(convert.parser().parse_args([folder, d, "--tris=2000", "--page=64"]))
+        assert wrote.call_args[0][1] == drawn and [c for c, _ in wrote.call_args[0][2]] == ["Line break", "1 paint", "Red"], wrote.call_args
+        assert any("so it is called %s" % drawn in n for n in convert.NOTES) == note and any("paints" in n for n in convert.NOTES), convert.NOTES
+        with zipfile.ZipFile(pack_) as z, open(os.path.join(d, "car.wpk"), "wb") as f:
+            f.write(z.read("car.wpk"))
+        os.makedirs(os.path.join(d, "work"), exist_ok=True)
+        assert app.about(folder, os.path.join(d, "work"))["name"] == drawn
+    with open(os.path.join(d, "car.wpk"), "rb") as f:
+        w = f.read()
+    nc, co = struct.unpack_from("<I", w, 8)[0], struct.unpack_from("<I", w, 24)[0]
+    low = min(struct.unpack_from("<6fIII", w, co + 36 * i)[1] for i in range(nc))
+    assert low > -20, "a part scaled to nothing moved the road: %f" % low
+
+
 def check_bases():
-    """basecars.py has the game's own table, where that is there"""
-    path = os.path.join(HERE, "..", "..", "src", "cardb.h")
+    """basecars.py has the game's own table, where that is there, without the hidden cars: the game takes no pack that drives as one"""
+    path = os.path.join(GAME, "src", "cardb.h")
     if not os.path.isfile(path):
         return
     with open(path, encoding="utf-8") as f:
         src = f.read()
     packs = re.findall(r'"([^"]+)"', src.split("CARDB_PACKS[")[1].split("};")[0])
     row = r'\{ "[^"]+", \d+, \d+, \d+, \d+, \d+, (\d+), \d+, \{ \{ \d+, \d+, (\d+), \d+, \d+, (\d+),'
-    game = [(packs[int(k)], int(g), int(hp)) for hp, k, g in re.findall(row, src) if not packs[int(k)].startswith("gem_")]
+    makers = int(re.search(r"#define CARDB_MAKERS (\d+)", src)[1])
+    shown = sum(int(n) for n in re.search(r"CARDB_NCARS\[\w+\] = \{([^}]*)\}", src)[1].split(",")[:makers])
+    game = [(packs[int(k)], int(g), int(hp)) for hp, k, g in re.findall(row, src)[:shown] if not packs[int(k)].startswith("gem_")]
     assert game == [(i, g, hp) for i, _, g, hp in CARS], "basecars.py is not the game's table any more"
 
 
@@ -288,6 +356,9 @@ def check_zip(d):
 
 def main():
     check_bases()
+    check_words()
+    with tempfile.TemporaryDirectory() as d:
+        check_odd_mods(d)
     with tempfile.TemporaryDirectory() as d:
         check_gauge(d)
     with tempfile.TemporaryDirectory() as d:
@@ -299,11 +370,10 @@ def main():
         check_zip(d)
     tex = {"paint.png": png((200, 0, 0, 255)), "white.png": png((255, 255, 255, 0)), "dark.png": png((20, 20, 20, 255)), "metal_detail.dds": png((255, 255, 255, 255))}
     wheel = lambda n, x, z: group(n, (x, 0.35, z), [mesh("tyre_" + n, (0.1, 0.35, 0.35), 20, 1)])
-    body = b"sc6969" + struct.pack("<II", 5, len(tex)) + b"".join(struct.pack("<I", 1) + text(k) + struct.pack("<I", len(v)) + v for k, v in tex.items()) + \
-        struct.pack("<I", 2) + material("body_paint", "paint.png", "metal_detail.dds") + material("carbon tyre", "white.png", "dark.png") + \
-        group("root", (0, 0, 0), [group("off", (0, 0, 0), [group("deep", (0, 0, 0), [mesh("unseen", (3, 3, 3), 20, 0)])], b"\0"),
-                                  mesh("shell", (0.9, 0.5, 2.2), 60, 0), wheel("WHEEL_LF", 0.8, 1.3), wheel("WHEEL_RF", -0.8, 1.3),
-                                  wheel("WHEEL_LR", 0.8, -1.3), wheel("WHEEL_RR", -0.8, -1.3)])
+    body = model(tex, [material("body_paint", "paint.png", "metal_detail.dds"), material("carbon tyre", "white.png", "dark.png")],
+                 [group("off", (0, 0, 0), [group("deep", (0, 0, 0), [mesh("unseen", (3, 3, 3), 20, 0)])], b"\0"),
+                  mesh("shell", (0.9, 0.5, 2.2), 60, 0), wheel("WHEEL_LF", 0.8, 1.3), wheel("WHEEL_RF", -0.8, 1.3),
+                  wheel("WHEEL_LR", 0.8, -1.3), wheel("WHEEL_RR", -0.8, -1.3)])
     with tempfile.TemporaryDirectory() as d:
         mod = os.path.join(d, "mod")
         for s, c in (("a", (200, 200, 200, 0)), ("b", (200, 200, 200, 0))):  # (the same see-through sheet; the colour is the picker's)

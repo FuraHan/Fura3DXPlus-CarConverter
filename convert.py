@@ -72,8 +72,17 @@ def short_id(source):
     return "%s-%s" % (source[:4].upper(), source[4:8].upper())
 
 
+def left_out(mesh):
+    """what is only seen from the driver's seat or at speed, and what its maker hid by scaling it to nothing"""
+    return any(n.upper() in INSIDE for n in mesh.path + (mesh.name,)) or "BLUR" in mesh.name.upper() or np.linalg.matrix_rank(mesh.world[:3, :3]) < 2
+
+
+def wheels_in(model):
+    return {c for m in model.meshes for c in CORNERS if c in m.path and not left_out(m)}
+
+
 def find_model(folder, most=60000):
-    """the mod's lightest model that still has `most` triangles, else its main one (v57's choice of the mod's own LODs, made by itself)"""
+    """the mod's lightest model that still has `most` triangles and the main one's wheels, else its main one (v57's choice of the mod's own LODs, made by itself)"""
     files = models(folder)
     if not files:
         raise SystemExit("there is no .kn5 model in it")
@@ -86,7 +95,7 @@ def find_model(folder, most=60000):
         except kn5.BadModel:
             continue
         n = sum(len(m.tris) for m in other.meshes)
-        if most <= n < tris:
+        if most <= n < tris and wheels_in(main) <= wheels_in(other):
             best, tris = other, n
     for name, data in main.textures.items():
         best.textures.setdefault(name, data)
@@ -228,8 +237,10 @@ def gather(meshes, shift, scale):
     pos, nor, uv, mat, tris, base = [], [], [], [], [], 0
     for mesh, k in meshes:
         p = mesh.pos @ mesh.world[:3, :3] + mesh.world[3, :3]
-        n = mesh.nor @ np.linalg.inv(mesh.world[:3, :3]).T
-        t = mesh.tris if np.linalg.det(mesh.world[:3, :3]) > 0 else mesh.tris[:, ::-1]
+        w = mesh.world[:3, :3]
+        det = np.linalg.det(w)
+        n = mesh.nor @ (np.linalg.inv(w).T if det else np.cross(w[[1, 2, 0]], w[[2, 0, 1]]))  # (one pressed flat has no inverse; this points the same way)
+        t = mesh.tris if det >= 0 else mesh.tris[:, ::-1]
         pos.append((p + shift) * scale), nor.append(n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None])
         uv.append(mesh.uv), tris.append(t + base), mat.append(np.full(len(t), k))
         base += len(p)
@@ -289,9 +300,9 @@ def convert(folder, out, stock, body_tris, wheel_mid, wheel_low, page):
     wheels = [[] for _ in CORNERS]
     parts = {"body": [], "decal": [], "glass": [], "lamp": []}
     for mesh in model.meshes:
-        above = [n.upper() for n in mesh.path] + [mesh.name.upper()]
-        if any(n in INSIDE for n in above) or "BLUR" in mesh.name.upper():
+        if left_out(mesh):
             continue
+        above = [n.upper() for n in mesh.path] + [mesh.name.upper()]
         at = next((k for k, c in enumerate(CORNERS) if c in above), None)
         if at is not None:
             wheels[at].append((mesh, mesh.material))
@@ -413,6 +424,13 @@ def plain(text, most):
     return re.sub(r"\s+", " ", t.replace('"', "'").replace("\\", "/")).strip()[:most]
 
 
+def called(*names_):
+    """the first of these names that the menus' font has letters for, and whether that is the first one as it was"""
+    got = next(filter(None, map(names.drawable, names_)), names_[-1])
+    flat = lambda s: unicodedata.normalize("NFKC", s).split()
+    return got, flat(got) == flat(names_[0])
+
+
 def base_for(gears, power):
     near = min(abs(g - (gears or 6)) for _, _, g, _ in CARS)
     return min((c for c in CARS if abs(c[2] - (gears or 6)) == near), key=lambda c: abs(c[3] - (power or 280)))[0]
@@ -448,9 +466,11 @@ def pack_id(folder):
 def make_pack(a):
     info = acdata.ui(a.mod)
     folder = os.path.basename(os.path.abspath(a.mod))
-    name = (a.name or str(info.get("name") or "") or folder).strip()
     ident = pack_id(a.id or folder)
     NOTES.clear()
+    name, whole = called((a.name or str(info.get("name") or "")).strip() or folder, folder, ident)
+    if not whole:
+        NOTES.append("The menus do not have all the letters of its name, so it is called %s" % name)
     gears, power = acdata.gears(a.mod), acdata.power(info)
     runs = runner.is_runner(a.mod)
     base = a.base or (base_for(6, 380) if runs else base_for(gears, power))  # (a character's own power would leave it behind the traffic)
@@ -470,7 +490,10 @@ def make_pack(a):
         print("  dials: %s" % (kind if gauge else "none, it runs" if runs else "the base car's, as the mod has no rev limit"))
         if not runs and not gauge:
             NOTES.append("It has the game's dials, as the mod's rev limit cannot be read (does its folder still have its first name?)")
-        names.write(pictures, name, [(acdata.skin_name(s), picture_of(s)) for s in skins] or [("Standard", picture_of(a.mod))], badge_of(a.mod), shown)
+        paints = [called(acdata.skin_name(s), os.path.basename(s).replace("_", " "), "Paint %d" % k) for k, s in enumerate(skins, 1)]
+        if not all(whole for _, whole in paints):
+            NOTES.append("The menus do not have all the letters of its paints' names, so some are called otherwise")
+        names.write(pictures, name, [(p, picture_of(s)) for (p, _), s in zip(paints, skins)] or [("Standard", picture_of(a.mod))], badge_of(a.mod), shown)
         tell(0.8, "its sound")
         engine = None
         if runs:

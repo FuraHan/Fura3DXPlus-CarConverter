@@ -125,7 +125,7 @@ def about(folder, work):
     picture = (convert.first_picture(skins[0], *(("livery.png", "preview.jpg") if runs else ("preview.jpg", "preview.png", "livery.png"))) if skins else None) or convert.badge_of(folder)
     badge = convert.badge_of(folder)
     return {
-        "path": folder, "id": convert.pack_id(folder), "name": convert.plain(name, 60), "maker": convert.plain(str(info.get("brand") or ""), 24), "author": convert.plain(str(info.get("author") or ""), 40),
+        "path": folder, "id": convert.pack_id(folder), "name": convert.plain(name, 60) or convert.plain(os.path.basename(folder), 60) or convert.pack_id(folder), "maker": convert.plain(str(info.get("brand") or ""), 24), "author": convert.plain(str(info.get("author") or ""), 40),
         "gears": gears, "power": round(power), "paints": max(1, len(skins)), "runs": runs, "base": convert.base_for(6, 380) if runs else convert.base_for(gears, power),
         "sounds": sounds, "silent": silent if not sounds else "", "dial": acdata.dial(info) if gauge else "",
         "picture": plain_picture(small(picture, 640, 400), os.path.join(work, "%d.rgba" % n)) if picture else "",
