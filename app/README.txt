@@ -1,4 +1,4 @@
-Fura3DXPlus Car Converter 1.0.2
+Fura3DXPlus Car Converter 1.0.3
 ===============================
 
 Turns car mods made for Assetto Corsa into car packs (.F3DLC) for Fura3DXPlus.
@@ -26,6 +26,10 @@ How it works
       For a phone, copy the .F3DLC files over, then in the game: EXTRAS > DLC MANAGER > IMPORT
       (you can choose many at once). For a Switch, put them into the game's dlc folder.
    4. Press "Convert". A car takes 3 to 30 seconds on a PC, longer on a phone.
+
+Changing a pack you made (not on Android)
+   Drop the .F3DLC on the window, or the game's dlc folder to see all packs in it. Press a car, change what you like,
+   then "Save". The mod is not needed. Another engine sound of the mod needs the mod: convert it again.
 
 Good to know
    - A car needs up to 1 GB of free memory while it is converted.

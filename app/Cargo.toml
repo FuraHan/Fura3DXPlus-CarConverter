@@ -1,6 +1,6 @@
 [package]
 name = "fura3dxplus-cars"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Car converter: Assetto Corsa car mods into car packs for Fura3DXPlus"
 

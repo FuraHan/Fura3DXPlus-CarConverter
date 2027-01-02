@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 from names import GAME  # noqa: E402
 TOOLS, OUT, APP = os.path.join(GAME, ".super3dx", "carconv"), os.path.join(HERE, "out", "app"), os.path.join(HERE, "app")
 NAME = "Fura3DXPlus-CarConverter"
-MODULES = "app convert acdata basecars dials kn5 names reduce runner sound".split()
+MODULES = "app convert acdata basecars dials kn5 names reduce repack runner sound".split()
 PYTHON = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18+20261215-x86_64-%s-install_only_stripped.tar.gz"
 VGM = "https://github.com/vgmstream/vgmstream/releases/download/r2168/%s"
 CHAQUO = "https://repo.maven.apache.org/maven2/com/chaquo/python/target/3.13.16-0/%s"
@@ -311,7 +311,7 @@ def android(hooks):
     put(OUT + "/build/icon.png", w + "/res/mipmap-xxxhdpi/icon.png")
     run([tools + "aapt2", "compile", "--dir", w + "/res", "-o", w + "/res.zip"])
     run([tools + "aapt2", "link", "-o", w + "/base.apk", "-I", jar, "--manifest", APP + "/android/AndroidManifest.xml", "--min-sdk-version", "29", "--target-sdk-version", "35",
-         "--version-code", "3", "--version-name", "1.0.2", w + "/res.zip"])
+         "--version-code", "4", "--version-name", "1.0.3", w + "/res.zip"])
     run(["javac", "-source", "11", "-target", "11", "-nowarn", "-classpath", jar, "-d", w + "/classes"] + glob.glob(APP + "/android/java/**/*.java", recursive=True))
     run([tools + "d8", "--release", "--min-api", "29", "--lib", jar, "--output", w] + glob.glob(w + "/classes/**/*.class", recursive=True))
     with zipfile.ZipFile(w + "/base.apk", "a", zipfile.ZIP_DEFLATED) as z:
