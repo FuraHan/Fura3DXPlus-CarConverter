@@ -354,6 +354,64 @@ def check_zip(d):
             shutil.rmtree(work)
 
 
+def check_repack(d):
+    """a pack made before: only what was changed differs in the new one; also into itself, and from the folder the game makes of it"""
+    import app, acdata, dials, names, repack
+    gauge, red = acdata.numbers(900, 7200, True), Image.new("RGBA", (64, 36), (200, 0, 0, 255))
+    shown, parts = dials.pictures(gauge, red, "race")
+    names.write(os.path.join(d, "n"), "Old Name", [("Red", red), ("Blue", red)], red, shown)
+    with open(os.path.join(d, "n"), "rb") as f:
+        files = {"car.wpk": b"the model", "names.bin": f.read(), "sound.bin": b"brumm"}
+    m = {"id": "a_car", "type": "car", "name": "Old Name", "author": "Me", "version": "2", "description": "An Assetto Corsa mod, converted. Drives as nis_R35.", "car_model": "car.wpk", "car_pictures": "names.bin", "car_base": "nis_R35",
+         "car_maker": "Maker", "car_colors": 2, "car_source": "0123456789abcdef", "car_rpm": "900 7200", "car_dial": parts, "car_gears": 6, "car_sound": "sound.bin"}
+
+    def pack_of(name, m, files):
+        with zipfile.ZipFile(os.path.join(d, name), "w") as z:
+            z.writestr("manifest.json", json.dumps(m))
+            for k, v in files.items():
+                z.writestr(k, v)
+        return os.path.join(d, name)
+    path, folder = pack_of("a.F3DLC", m, files), os.path.join(d, "dlc", "a_car")
+    with zipfile.ZipFile(path) as z:
+        z.extractall(folder)
+
+    def listed(*mods):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            app.list_cars(os.path.join(d, "work"), mods)
+        return [json.loads(x) for x in said.getvalue().splitlines() if x.startswith("{")][1:]
+    odd = [pack_of("1.F3DLC", {"id": "x", "type": "map"}, {}), pack_of("2.F3DLC", dict(m, car_base="no"), files), pack_of("3.F3DLC", m, {"car.wpk": b""}), pack_of("4.F3DLC", m, dict(files, **{"names.bin": files["names.bin"][:900]})), pack_of("5.F3DLC", dict(m, id="../a"), files)]
+    shutil.copy(odd[0], os.path.join(d, "dlc"))
+    got = listed(path, os.path.join(d, "dlc"), *odd)
+    for g, where in zip(got[:2], (path, folder)):
+        c = g["car"]
+        assert c["pack"] and (c["path"], c["id"], c["name"], c["maker"], c["gears"], c["paints"], c["base"], c["sounds"], c["dial"], c["runs"]) == (where, "a_car", "Old Name", "Maker", 6, 2, "nis_R35", ["keep"], "race", False), c
+    for g, word in zip(got[2:], ("Map Converter", "not made by", "names.bin is missing", "damaged", "no pack"), strict=True):
+        assert word in g["problem"], g
+
+    def read(path):
+        with repack.Files(path) as f:
+            got = {n: f.read(n) for n in f.size}
+            return json.loads(got.pop("manifest.json")), {k: im.tobytes() for k, im in repack.pictures(f).items()}, {k: v for k, v in got.items() if k != "names.bin"}
+    _, was, rest = read(path)
+    differ = lambda a, b: {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+    same = dict(name="Old Name", maker="Maker", base="nis_R35", keep_sound=True, dial="race")
+    out = os.path.join(d, "dlc", "a_car.F3DLC")
+    for src, how, keys, pics, lost in ((path, {}, set(), set(), set()), (folder, {"name": "A Much Longer New Name"}, {"name"}, {0, 1, 2, 4, 5}, set()), (path, {"base": "maz_FC3S", "maker": "Other"}, {"car_base", "car_maker", "description"}, set(), set()),
+                                       (folder, {"keep_sound": False}, {"car_sound"}, set(), {"sound.bin"}), (path, {"dial": "digital"}, {"car_dial"}, None, set())):
+        repack.make(src, out, **{**same, **how})
+        m2, pics2, rest2 = read(out)
+        assert differ(m, m2) == keys and differ(rest, rest2) == lost, (how, differ(m, m2))
+        assert differ(was, pics2) == pics or pics is None and min(differ(was, pics2)) >= dials.FIRST and repack.dial_of(m2, {3: red})[1] == "digital", (how, differ(was, pics2))
+        assert keys != {"car_base", "car_maker", "description"} or m2["description"].endswith("Drives as maz_FC3S."), m2
+    jobs = os.path.join(d, "jobs.json")
+    car = {"pack": True, "path": out, "id": "a_car", "name": "Third", "maker": "", "base": "nis_R35", "sound": "none", "dial": ""}
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        app.run({"out": os.path.join(d, "dlc"), "cars": [car, dict(car, path=odd[2])]})
+    told = [json.loads(x.split("] ", 1)[1]) for x in said.getvalue().splitlines() if x.startswith("[FURA_CAR ")]
+    assert told[0] == {"ok": True, "file": out, "notes": [], "code": "0123-4567"} and not told[1]["ok"] and read(out)[0]["name"] == "Third", told
+    assert sorted(os.listdir(os.path.join(d, "dlc"))) == ["1.F3DLC", "a_car", "a_car.F3DLC"], "something was left behind"
+
+
 def main():
     check_bases()
     check_words()
@@ -368,6 +426,8 @@ def main():
         check_source(d)
     with tempfile.TemporaryDirectory() as d:
         check_zip(d)
+    with tempfile.TemporaryDirectory() as d:
+        check_repack(d)
     tex = {"paint.png": png((200, 0, 0, 255)), "white.png": png((255, 255, 255, 0)), "dark.png": png((20, 20, 20, 255)), "metal_detail.dds": png((255, 255, 255, 255))}
     wheel = lambda n, x, z: group(n, (x, 0.35, z), [mesh("tyre_" + n, (0.1, 0.35, 0.35), 20, 1)])
     body = model(tex, [material("body_paint", "paint.png", "metal_detail.dds"), material("carbon tyre", "white.png", "dark.png")],

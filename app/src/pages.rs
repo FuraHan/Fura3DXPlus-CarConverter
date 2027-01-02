@@ -96,7 +96,7 @@ fn pick(folder: bool) -> Vec<PathBuf> {
     if folder {
         return rfd::FileDialog::new().set_title("The mod's folder").pick_folder().into_iter().collect();
     }
-    rfd::FileDialog::new().set_title("The mod as you downloaded it").add_filter("Zip files", &["zip"]).pick_files().unwrap_or_default()
+    rfd::FileDialog::new().set_title("The mod as you downloaded it, or a car pack").add_filter("Mods and packs", &["zip", "F3DLC", "f3dlc"]).pick_files().unwrap_or_default()
 }
 
 /// a car's choices below its row
@@ -106,6 +106,13 @@ fn choices(ui: &mut Ui, c: &mut Car, bases: &[Base]) {
     let (_, e) = named(ui, "MANUFACTURER");
     typing(ui, e, "MANUFACTURER", &mut c.maker, "Without one it is under OTHERS", 24);
     drives_as(ui, c, bases);
+    if c.info.pack && (c.info.runs || c.info.dial.is_empty()) {
+        let (q, e) = named(ui, "ALL ELSE");
+        text(ui.painter(), pos2(e.left(), q.center().y), L, &fit(ui.painter(), "Stays as it is", &reg(13.0), e.width()), reg(13.0), SOFT);
+    }
+    if c.info.pack && c.info.runs {
+        return;
+    }
     if c.info.runs {
         let (_, e) = named(ui, "SOUND");
         let w = ((e.width() - 6.0) / 2.0).min(190.0);
@@ -123,7 +130,7 @@ fn choices(ui: &mut Ui, c: &mut Car, bases: &[Base]) {
         text(ui.painter(), pos2(e.left(), q.center().y), L, &s, reg(13.0), SOFT);
     } else {
         let w = ((e.width() - 12.0) / 3.0).min(130.0);
-        let all = [("ext", "OUTSIDE"), ("int", "INSIDE"), ("none", if narrow(ui) { "GAME'S" } else { "THE GAME'S" })];
+        let all = [("keep", "AS IT IS"), ("ext", "OUTSIDE"), ("int", "INSIDE"), ("none", if narrow(ui) { "GAME'S" } else { "THE GAME'S" })];
         for (i, (k, s)) in all.into_iter().filter(|(k, _)| *k == "none" || c.info.sounds.iter().any(|x| x == k)).enumerate() {
             if chip(ui, sized(pos2(e.left() + i as f32 * (w + 6.0), e.top()), w, 30.0), s, c.sound == k, "sound") {
                 c.sound = k.into();
@@ -135,6 +142,11 @@ fn choices(ui: &mut Ui, c: &mut Car, bases: &[Base]) {
     }
 }
 
+/// what the choice is called that was made before the person's
+fn first(c: &Car) -> &'static str {
+    if c.info.pack { "Now" } else { "Suggested" }
+}
+
 fn drives_as(ui: &mut Ui, c: &mut Car, bases: &[Base]) {
     let words = |b: &Base| format!("{} gears, {} hp", b.gears, b.power);
     let (q, e) = named(ui, "DRIVES AS");
@@ -142,7 +154,7 @@ fn drives_as(ui: &mut Ui, c: &mut Car, bases: &[Base]) {
     fill(ui.painter(), e, 0, black(0.55));
     let Some(now) = bases.iter().find(|b| b.id == c.base) else { return };
     let t = text(ui.painter(), pos2(e.left() + 14.0, e.center().y), L, &now.name, reg(14.0), INK);
-    let note = if c.base == c.info.base { format!("Suggested: {}", words(now)) } else { words(now) };
+    let note = if c.base == c.info.base { format!("{}: {}", first(c), words(now)) } else { words(now) };
     let small = narrow(ui);
     if !small {
         let note = fit(ui.painter(), &note, &reg(12.5), e.right() - t.right() - 50.0);
@@ -172,7 +184,7 @@ fn drives_as(ui: &mut Ui, c: &mut Car, bases: &[Base]) {
                     let r = button(ui, q, ("base", &b.id));
                     if b.id == c.base { plate(ui.painter(), q, true) } else if r.hovered() { fill(ui.painter(), q, 0, white(0.12)) }
                     text(ui.painter(), pos2(q.left() + 12.0, q.center().y), L, &b.name, reg(14.0), INK);
-                    let s = if b.id != c.info.base { words(b) } else if small { "Suggested".into() } else { format!("Suggested: {}", words(b)) };
+                    let s = if b.id != c.info.base { words(b) } else if small { first(c).into() } else { format!("{}: {}", first(c), words(b)) };
                     text(ui.painter(), pos2(q.right() - 12.0, q.center().y), R, &s, reg(12.5), SOFT);
                     if r.clicked() {
                         c.base = b.id.clone();
@@ -192,7 +204,7 @@ fn dials(ui: &mut Ui, c: &mut Car) {
     let q = row(ui, 34.0 + rows as f32 * ch, false);
     text(ui.painter(), at(q, 18.0, 17.0), L, "DIALS", semi(14.0), INK);
     let best = DIALS.iter().find(|d| d.0 == c.info.dial).map_or("", |d| d.1);
-    text(ui.painter(), pos2(q.right() - 14.0, q.top() + 17.0), R, &format!("Suggested: {best}"), reg(12.5), SOFT);
+    text(ui.painter(), pos2(q.right() - 14.0, q.top() + 17.0), R, &format!("{}: {best}", first(c)), reg(12.5), SOFT);
     for (i, (kind, name)) in DIALS.into_iter().enumerate() {
         let d = sized(at(q, 10.0 + (i % cols) as f32 * cw, 30.0 + (i / cols) as f32 * ch), cw - 4.0, ch - 4.0);
         let r = button(ui, d, ("dial", kind));
@@ -211,7 +223,7 @@ fn dials(ui: &mut Ui, c: &mut Car) {
 
 fn about(c: &Car, small: bool) -> String {
     let i = &c.info;
-    let mut s: Vec<String> = vec![];
+    let mut s: Vec<String> = if i.pack { vec!["Car pack".into()] } else { vec![] };
     if !c.maker.is_empty() {
         s.push(c.maker.clone());
     }
@@ -222,7 +234,7 @@ fn about(c: &Car, small: bool) -> String {
     if i.gears > 0 {
         s.push(format!("{} gear{}", i.gears, if i.gears == 1 { "" } else { "s" }));
     }
-    if i.power > 0 {
+    if i.power > 0 && !i.pack {
         s.push(format!("{} hp", i.power));
     }
     s.push(if i.paints == 1 { "1 paint".into() } else { format!("{} paints", i.paints) });
@@ -370,14 +382,14 @@ impl App {
         }
         let small = narrow(ui);
         text(&p, pos2(x, y - 62.0), C, if PHONE { "Choose an Assetto Corsa car mod" } else { "Drop an Assetto Corsa car mod here" }, semi(if small { 18.5 } else { 21.0 }), INK);
-        let words = ["Its folder, or the .zip as you downloaded it.", "All cars in it are found."];
+        let words = ["Its folder, or the .zip as you downloaded it.", if PHONE { "All cars in it are found." } else { "Or a car pack (.F3DLC), to change it." }];
         if small {
             text(&p, pos2(x, y - 36.0), C, words[0], reg(14.0), SOFT);
             text(&p, pos2(x, y - 17.0), C, words[1], reg(14.0), SOFT);
         } else {
             text(&p, pos2(x, y - 24.0), C, &words.join(" "), reg(14.0), SOFT);
         }
-        for (k, s) in ["Folder", "Zip file"].into_iter().enumerate() {
+        for (k, s) in ["Folder", if PHONE { "Zip file" } else { "File" }].into_iter().enumerate() {
             if pill(ui, sized(pos2(x - 134.0 + k as f32 * 140.0, y + 8.0), 128.0, 40.0), s, true, 15.0).clicked() {
                 self.choose(k == 0);
             }
@@ -411,9 +423,9 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
         } else {
             if q.width() > 700.0 {
-                text(ui.painter(), pos2(t.right() + 20.0, y), L, "Drop it on the window, or choose it", reg(13.0), SOFT);
+                text(ui.painter(), pos2(t.right() + 20.0, y), L, "Or a car pack. Drop it here", reg(13.0), SOFT);
             }
-            for (k, s) in [(3.0, "Folder"), (2.0, "Zip file")] {
+            for (k, s) in [(3.0, "Folder"), (2.0, if PHONE { "Zip file" } else { "File" })] {
                 if pill(ui, b(k).translate(vec2(if small { 0.0 } else { -10.0 }, 0.0)), s, false, 13.5).clicked() {
                     self.choose(k == 3.0);
                 }
@@ -455,8 +467,11 @@ impl App {
         }
         triangle(ui.painter(), pos2(q.right() - 24.0, q.center().y), open);
         if open {
-            let top = ui.cursor().top();
+            let (top, was) = (ui.cursor().top(), c.edited());
             ui.push_id(("choices", i), |ui| egui::Frame::NONE.inner_margin(egui::Margin { left: 14, ..Default::default() }).show(ui, |ui| choices(ui, c, &self.bases)));
+            if c.info.pack && c.edited() != was {
+                c.on = !was;
+            }
             fill(ui.painter(), Rect::from_min_max(pos2(q.left(), top - 4.0), pos2(q.left() + 5.0, ui.cursor().top() - 4.0)), 0, ORANGE);
             ui.add_space(4.0);
         }
@@ -586,6 +601,8 @@ impl App {
             say("Getting ready", "This takes a moment the first time.");
         } else if self.cars.is_empty() {
             say("Add a car mod to begin", if PHONE { "" } else { "You can also drop it on this window." });
+        } else if on == 0 && self.cars.iter().all(|c| c.info.pack) {
+            say("Nothing is changed yet", "Open a car and change something about it.");
         } else if on == 0 {
             say("No car is chosen", "Set at least one to ON.");
         } else if !out.is_absolute() {
@@ -595,7 +612,7 @@ impl App {
             }
         } else {
             if narrow(ui) { say(&count(on), &format!("Into {}", place(&out, game))) } else { say(&format!("{}, into {}", count(on), place(&out, game)), &out.to_string_lossy()) }
-            if self.looking.is_none() && !self.copying && pill(ui, b, if self.ended.is_some() { "Try again" } else { "Convert" }, true, 18.0).clicked() {
+            if self.looking.is_none() && !self.copying && pill(ui, b, if self.ended.is_some() { "Try again" } else if self.cars.iter().all(|c| !c.on || c.info.pack) { "Save" } else { "Convert" }, true, 18.0).clicked() {
                 self.put_away();
                 self.go(false, &ctx);
             }

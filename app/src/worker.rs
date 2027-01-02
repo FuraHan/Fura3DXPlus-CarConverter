@@ -24,6 +24,8 @@ pub struct Info {
     pub silent: String,
     pub dial: String,
     pub picture: String,
+    /// a pack made before, in place of a mod
+    pub pack: bool,
     /// the mod's ID, once it is converted
     pub code: String,
 }

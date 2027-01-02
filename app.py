@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """What the window (app/) asks of the converter. It answers in lines: JSON, and marks the window reads.
 
-    app.py list <work folder> <mod>...     each car in a mod: a folder, a folder with several, or a .zip (its cars are unpacked into the work folder)
-    app.py dials <car folder> <out folder> a picture of every kind of dial with this car's numbers, <kind>.rgba (u32 w, u32 h, pixels)
-    app.py run <jobs.json>                 {"out": folder, "cars": [{"path", "id", "name", "maker", "base", "sound", "dial"}]}: converts them one after the other
+    app.py list <work folder> <mod>...     each car in a mod: a folder, a folder with several, or a .zip (its cars are unpacked into the work folder); or a pack made before
+    app.py dials <car folder or pack> <out folder> a picture of every kind of dial with this car's numbers, <kind>.rgba (u32 w, u32 h, pixels)
+    app.py run <jobs.json>                 {"out": folder, "cars": [{"path", "id", "name", "maker", "base", "sound", "dial"}]}: converts them one after the other; a car with "pack" is a pack that is changed ("sound": keep or none)
 
 run says [FURA_STEP i/n] name, [FURA_BAR part seconds] what, and for each car [FURA_CAR i] {"ok": true, "file": ..., "notes": [...]} or {"ok": false, "text": why}."""
 import argparse
@@ -19,6 +19,8 @@ import acdata
 import convert
 import dials
 import kn5
+import names
+import repack
 import runner
 import sound
 from acdata import at, inside
@@ -30,7 +32,7 @@ DEEP = 6  # (content/cars/<car> in a folder or two)
 
 def why(e):
     """an error in words, for the window"""
-    if isinstance(e, (SystemExit, kn5.BadModel, sound.NoSound)):
+    if isinstance(e, (SystemExit, kn5.BadModel, sound.NoSound, repack.NoPack)):
         s = str(e)
         return s[:1].upper() + s[1:] + "."
     if isinstance(e, MemoryError):
@@ -74,6 +76,7 @@ def unpack(path, work):
             raise SystemExit("it needs %.1f GB of free space to unpack, there are %.1f" % (need / 1e9, free / 1e9))
         place = len(os.listdir(work))
         out = [os.path.join(work, str(place + k), os.path.basename(f) or os.path.splitext(os.path.basename(path))[0]) for k, f in enumerate(cars)]
+        print("Unpacking %s: %d files, %.0f MB" % (os.path.basename(path), len(mine), need / 1e6), flush=True)
         for k, f, i in mine:
             i.filename = i.filename.replace("\\", "/")[len(f) + 1 if f else 0:]
             try:
@@ -133,6 +136,23 @@ def about(folder, work):
     }
 
 
+def about_pack(path, work):
+    """a pack made before, as the window shows it"""
+    with repack.Files(path) as files:
+        m = repack.manifest(files)
+        pics = repack.pictures(files)
+        has_sound = repack.SOUND in files.size and bool(m.get("car_sound"))
+    runs = m.get("car_dial") == "none"
+    gears = str(m.get("car_gears") or "")
+    pic = pics.get(names.SWATCH)
+    return {
+        "path": path, "pack": True, "id": m["id"], "name": str(m.get("name") or m["id"]), "maker": str(m.get("car_maker") or ""), "gears": int(gears) if gears.isdigit() else 0, "power": 0,
+        "paints": sum(names.SWATCH <= k < names.COLOR for k in pics), "runs": runs, "base": m["car_base"],
+        "sounds": ["keep"] if has_sound else [], "silent": "" if has_sound else "the pack has none of its own", "dial": "" if runs else repack.dial_of(m, pics)[1],
+        "picture": plain_picture(pic.crop((32, 14, 96, 50)), os.path.join(work, "%d.rgba" % len(os.listdir(work)))) if pic else "",
+    }
+
+
 def show(**what):
     print(json.dumps(what), flush=True)
 
@@ -143,9 +163,18 @@ def list_cars(work, mods):
     show(bases=[{"id": i, "name": n, "gears": g, "power": p} for i, n, g, p in CARS], kinds=list(dials.KINDS))
     for mod in map(os.path.abspath, mods):
         try:
+            if os.path.exists(mod) and repack.is_pack(mod):
+                show(mod=mod, car=about_pack(mod, work))
+                continue
             if os.path.isdir(mod):
-                cars = cars_in(mod)
-                if not cars:
+                cars, packs = cars_in(mod), 0
+                for p in repack.inside(mod):  # (the game's folder has others too: maps, songs)
+                    try:
+                        show(mod=mod, car=about_pack(p, work))
+                        packs += 1
+                    except repack.NoPack as e:
+                        print("%s: %s" % (p, why(e)), flush=True)
+                if not cars and not packs:
                     raise SystemExit("there is no Assetto Corsa car in it")
             elif mod.lower().endswith((".7z", ".rar")):
                 raise SystemExit("this program opens .zip only: unpack it first, then choose its folder")
@@ -157,7 +186,7 @@ def list_cars(work, mods):
                 finally:
                     drop_copy(mod)
         except (Exception, SystemExit) as e:
-            if not isinstance(e, SystemExit):
+            if not isinstance(e, (SystemExit, repack.NoPack)):
                 traceback.print_exc()
             show(mod=mod, problem=why(e))
             continue
@@ -170,14 +199,27 @@ def list_cars(work, mods):
 
 
 def draw_dials(folder, out):
-    gauge = acdata.gauge(folder)
+    if repack.is_pack(folder):
+        with repack.Files(folder) as files:
+            m, pics = repack.manifest(files), repack.pictures(files)
+        gauge, badge, gears = repack.dial_of(m, pics)[0], pics.get(names.BADGE), int(m.get("car_gears") or 0)
+    else:
+        gauge, badge, gears = acdata.gauge(folder), convert.badge_of(folder), acdata.gears(folder)
     if not gauge:
         raise SystemExit("the mod has no rev limit")
     os.makedirs(out, exist_ok=True)
-    gears = acdata.gears(folder)
     for k in dials.KINDS:
-        plain_picture(small(dials.preview(gauge, convert.badge_of(folder), k, max(1, (gears or 6) - 2)), 280, 280), os.path.join(out, k + ".rgba"))
+        plain_picture(small(dials.preview(gauge, badge, k, max(1, (gears or 6) - 2)), 280, 280), os.path.join(out, k + ".rgba"))
         show(dial=k)
+
+
+def changed(car, out):
+    """a pack made before, with other choices"""
+    file = os.path.join(out, car["id"] + ".F3DLC")
+    convert.tell(0.1, "packing")
+    m, notes = repack.make(car["path"], file, car["name"], car["maker"], car["base"], car["sound"] != "none", car["dial"])
+    print("%s: %.1f MB, changed from %s" % (file, os.path.getsize(file) / 1e6, car["path"]), flush=True)
+    return {"ok": True, "file": file, "notes": notes, "code": convert.short_id(str(m["car_source"])) if m.get("car_source") else ""}
 
 
 def run(jobs):
@@ -185,6 +227,17 @@ def run(jobs):
     for i, car in enumerate(jobs["cars"]):
         print("[FURA_STEP %d/%d] %s" % (i + 1, n, car["name"]), flush=True)
         convert.tell = lambda part, label: print("[FURA_BAR %.2f -1] %s" % (part, label), flush=True)
+        if car.get("pack"):  # (it keeps its ID, or the game and its saves would not know the car again)
+            try:
+                os.makedirs(jobs["out"], exist_ok=True)
+                told = changed(car, jobs["out"])
+            except (Exception, SystemExit) as e:
+                if not isinstance(e, (SystemExit, repack.NoPack)):
+                    traceback.print_exc()
+                told = {"ok": False, "text": why(e)}
+            sys.stderr.flush()
+            print("[FURA_CAR %d] %s" % (i, json.dumps(told)), flush=True)
+            continue
         ident, k = convert.pack_id(car.get("id") or car["path"]), 2
         while ident in made:  # (two mods whose folders are called the same)
             ident, k = "%s_%d" % (convert.pack_id(car.get("id") or car["path"])[:37], k), k + 1

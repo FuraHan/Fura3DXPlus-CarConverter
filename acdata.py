@@ -153,6 +153,10 @@ def dial(info):
     return "formula" if re.search(r"\bformula\b|\bf1\b|\bopen.?wheel|\bsingle.?seater", words, re.I) else "standard"
 
 
+def numbers(idle, limiter, turbo):
+    return {"turbo": turbo, "idle": idle, "limiter": limiter, "end": 1000 * -(-(limiter + 1) // 1000), "red": int(0.9 * limiter)}
+
+
 def gauge(folder):
     """what the rev counter shows: idle, limiter, end (the dial's) and red, where its red part begins. None if the mod has no limiter"""
     idle, limiter = revs(folder)
@@ -162,4 +166,4 @@ def gauge(folder):
         idle = min(1000, limiter // 4)
     turbo = any(float(b) > 0 for b in re.findall(r"^\s*MAX_BOOST\s*=\s*(\d*\.?\d+)", data_file(folder, "engine.ini"), re.I | re.M)) or \
         bool(re.search(r"^\s*\[[^\]]*(TURBO|BOOST)", data_file(folder, "analog_instruments.ini"), re.I | re.M))
-    return {"turbo": turbo, "idle": idle, "limiter": limiter, "end": 1000 * -(-(limiter + 1) // 1000), "red": int(0.9 * limiter)}
+    return numbers(idle, limiter, turbo)

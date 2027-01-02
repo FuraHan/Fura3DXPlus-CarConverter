@@ -14,6 +14,8 @@ Download it from the [releases page](https://github.com/FuraHan/Fura3DXPlus-CarC
 
 On a phone, bring the packs in with `EXTRAS > DLC MANAGER > IMPORT`. On a Switch, put them into the game's `dlc` folder.
 
+**To change a pack you made,** drop its `.F3DLC` on the window, or the game's `dlc` folder to see all packs in it. Name, manufacturer, base car and dials can be changed without the mod, and its engine sound swapped for the game's. Everything else stays as it is, its ID too. Not on Android.
+
 [`app/README.txt`](app/README.txt) comes with the programs. It says how to start them on each system.
 
 **What does not work:** mods whose files their makers have locked, and characters that a script moves in a way the converter does not know. The page `Log` says why.

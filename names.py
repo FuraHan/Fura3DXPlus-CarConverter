@@ -123,8 +123,8 @@ def fit(picture, size):
     return out
 
 
-def write(path, name, colours, badge=None, more=None):
-    """colours: (name, picture of it) for each; badge: the manufacturer's mark; more: other pictures by their numbers"""
+def titles(name, badge=None):
+    """the pictures that have the car's name; badge: the manufacturer's mark"""
     grey = Image.linear_gradient("L").point(lambda v: 85 + v * 110 // 255)
     pics = {
         LOGO: paint((256, 64), title(name, 206, 52, 46, 900), (0, 32, 128), (25, 6)),
@@ -139,13 +139,22 @@ def write(path, name, colours, badge=None, more=None):
     lines = split(words) if len(words) > 1 and len(name) > 14 else [name]
     for k, t in enumerate(lines):
         pics[CARD + k] = strip(t, 20, 200)
+    return pics
+
+
+def save(f, pics):
+    f.write(struct.pack("<4sI", b"WMN3", len(pics)))
+    for k, im in pics.items():
+        z = zlib.compress(im.tobytes(), 9)
+        f.write(struct.pack("<iHHI", k, *im.size, len(z)) + z)
+
+
+def write(path, name, colours, badge=None, more=None):
+    """colours: (name, picture of it) for each; badge: the manufacturer's mark; more: other pictures by their numbers"""
+    pics = titles(name, badge)
     for k, (colour, picture) in enumerate(colours):
         pics[SWATCH + k], pics[COLOR + k], pics[CARD_COLOR + k] = swatch(picture), strip(colour, 15, 200), strip(colour, 20, 200)
     pics.update(more or {})
-    out = [struct.pack("<4sI", b"WMN3", len(pics))]
-    for k, im in pics.items():
-        z = zlib.compress(im.tobytes(), 9)
-        out.append(struct.pack("<iHHI", k, *im.size, len(z)) + z)
     with open(path, "wb") as f:
-        f.write(b"".join(out))
+        save(f, pics)
     return pics

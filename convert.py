@@ -99,6 +99,7 @@ def find_model(folder, most=60000):
             best, tris = other, n
     for name, data in main.textures.items():
         best.textures.setdefault(name, data)
+    print("  model: the biggest of %d files has %.0f MB; %d triangles in %d meshes taken, %d pictures" % (len(files), os.path.getsize(files[0]) / 1e6, tris, len(best.meshes), len(best.textures)))
     return best
 
 
@@ -353,7 +354,9 @@ def convert(folder, out, stock, body_tris, wheel_mid, wheel_low, page):
     hidden = unseen(solid[0], solid[4])
     print("  body: %d triangles, %d of them left out, never seen from outside" % (len(hidden), hidden.sum()))
     solid = solid[:3] + (solid[3][~hidden], solid[4][~hidden])
+    tell(0.2, "fewer triangles for its body")
     solid = reduce(*solid, body_tris)
+    print("  body: %d triangles in the game" % len(solid[4]))
     emit(0, solid, "body")
     if "decal" in whole:
         pos, nor, uv, mat, tris = whole["decal"]
@@ -377,6 +380,7 @@ def convert(folder, out, stock, body_tris, wheel_mid, wheel_low, page):
                 if sel.any():
                     emit(base + k, r[:3] + (r[3][sel], r[4][sel]), how)
     all_pos = np.concatenate([solid[0]] + [gather(w, shift, UNITS)[0] for w in wheels])
+    print("  wheels: %d triangles from near, %d from far" % tuple(sum(count.get(g + k, 0) for k in range(4)) for g in (WHEEL_MID, WHEEL_LOW)))
     out_meshes.append(shadow(all_pos))
     tex.out[ENV] = env_of(stock) if stock else (128, 128, 0, b"")  # (size 0: borrowed in the game)
     tex.order.append(ENV)
@@ -386,7 +390,8 @@ def convert(folder, out, stock, body_tris, wheel_mid, wheel_low, page):
         lost = list(dict.fromkeys(tex.missing))
         print("  textures the mod does not have, or that cannot be read:", ", ".join(lost))
         NOTES.append("%d of its pictures cannot be read: those parts are grey" % len(lost) if len(lost) > 1 else "One of its pictures cannot be read: that part is grey")
-    tell(0.55, "its pictures")
+    print("  pictures: %d, %.1f MB" % (len(tex.out), sum(len(x[3]) for x in tex.out.values()) / 1e6))
+    tell(0.55, "writing the model")
     pack.write(out, tex.out, tex.order, pack.split_by_chunk(out_meshes, 0), 0, lit=True)
     race = sum(n for g, n in count.items() if g not in range(WHEEL_MID, WHEEL_MID + 4) and g != pack.LAMP_OFF)
     print("  in a race: %d triangles; paints: %d (%s)" % (race, max(1, len(tex.skins)), ", ".join(os.path.basename(s) for s in tex.skins)))

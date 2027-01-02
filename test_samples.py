@@ -69,7 +69,7 @@ def linked(src, dst, drop=(), instead={}):
 def whole(a):
     """as the packs from before (or from the other platform)"""
     path, base, work = a
-    got, files, _ = convert(path, work, name=None or json.loads(app("list", work + "l", path)[0][1])["car"]["name"])
+    got, files, _ = convert(path, work, name=None or json.loads(app("list", work + "l", path)[0][-1])["car"]["name"])
     assert got["ok"], got
     want = {}
     with zipfile.ZipFile(os.path.join(base, os.path.basename(path) + ".F3DLC")) as z:
@@ -249,7 +249,7 @@ def zips(t):
     locked = os.path.join(t, "locked.zip")
     open(locked, "wb").write(lock)
     lines, err, code = app("list", os.path.join(t, "work"), many, bare, climb, inner, none, cut, bad, locked, os.path.join(t, "x.rar"))
-    got = [json.loads(l) for l in lines[1:]]
+    got = [json.loads(l) for l in lines if l.startswith("{")][1:]
     names = [os.path.relpath(g["car"]["path"], os.path.join(t, "work")).split(os.sep)[-1] if "car" in g else g["problem"] for g in got]
     assert code == 0 and "Traceback" not in err, err
     assert names[:4] == ["a", "b", "bare car", "c"] and len(names) == 10, names

@@ -11,6 +11,7 @@
 | `sound.py` | reads the mod's sound bank |
 | `runner.py` | characters who run |
 | `basecars.py` | the game's cars a pack can drive as |
+| `repack.py` | changes a finished pack: name, manufacturer, base car, dials |
 | `app.py` | what the window asks: finds the cars in a folder or `.zip`, converts a list of them |
 | `app/` | the window, in Rust with egui |
 | `package.py` | the finished programs |

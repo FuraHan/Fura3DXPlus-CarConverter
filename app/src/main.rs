@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 use phone::PHONE;
 use worker::{Base, Event, Found, Info, Job, Mark, Told, Tools};
 
+/// a step that takes longer than this without a word is named in the log again
+const STILL: Duration = Duration::from_secs(15);
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Cars,
@@ -33,7 +36,7 @@ enum State {
     Failed(String),
 }
 
-/// a car in the list, with what was chosen for it
+/// a car in the list, with what was chosen for it; a pack made before is off until something about it is changed
 struct Car {
     from: PathBuf,
     info: Info,
@@ -53,7 +56,7 @@ impl Car {
     fn new(from: PathBuf, info: Info, ctx: &egui::Context) -> Car {
         let sound = info.sounds.first().map_or("none", |s| s).to_string();
         Car {
-            from, picture: picture(ctx, Path::new(&info.picture)), on: true, name: info.name.clone(), maker: info.maker.clone(), base: info.base.clone(), sound, dial: info.dial.clone(),
+            from, picture: picture(ctx, Path::new(&info.picture)), on: !info.pack, name: info.name.clone(), maker: info.maker.clone(), base: info.base.clone(), sound, dial: info.dial.clone(),
             dials: HashMap::new(), dials_asked: false, state: State::No, info,
         }
     }
@@ -76,6 +79,9 @@ struct Run {
     part: f32,
     what: String,
     since: Instant,
+    /// when this car began, and when the log last got a line
+    begun: Instant,
+    heard: Instant,
     stopping: bool,
     saves: Saves,
     /// what the converter ended with; the run is over once nothing is being saved either
@@ -308,7 +314,13 @@ impl App {
                     Err(_) => self.say(l),
                     Ok(f) if !f.bases.is_empty() => (self.bases, self.kinds) = (f.bases, f.kinds),
                     Ok(Found { car: Some(mut info), from, .. }) => {
-                        info.id = free_id(&info.id, &self.cars.iter().map(|c| c.info.id.clone()).collect());
+                        // (a pack keeps its ID, or the game and its saves would not know the car again)
+                        if !info.pack {
+                            info.id = free_id(&info.id, &self.cars.iter().map(|c| c.info.id.clone()).collect());
+                        } else if self.cars.iter().any(|c| c.info.id == info.id) {
+                            self.problems.push((pages::short(Path::new(&info.path)), format!("A car with the same ID ({}) is in the list already.", info.id)));
+                            continue;
+                        }
                         self.say(format!("Found {}: {}", info.name, info.path));
                         self.cars.push(Car::new(from.into(), info, ctx));
                     }
@@ -391,7 +403,7 @@ impl App {
         self.remember();
         let cars: Vec<_> = on.iter().map(|i| &self.cars[*i]).map(|c| {
             let name = if c.name.trim().is_empty() { &c.info.name } else { c.name.trim() };
-            json!({"path": c.info.path, "id": c.info.id, "name": name, "maker": c.maker.trim(), "base": c.base, "sound": c.sound, "dial": c.dial})
+            json!({"path": c.info.path, "id": c.info.id, "name": name, "maker": c.maker.trim(), "base": c.base, "sound": c.sound, "dial": c.dial, "pack": c.info.pack})
         }).collect();
         let jobs = json!({"out": out, "cars": cars}).to_string();
         let list = self.work.join("jobs.json");
@@ -404,7 +416,7 @@ impl App {
                 self.open = None;
                 self.problems.clear();
                 on.iter().for_each(|i| self.cars[*i].state = State::Waiting);
-                self.run = Some(Run { job, cars: on, out, cur: 0, shown: None, part: 0.0, what: String::new(), since: Instant::now(), stopping: false, saves: Saves::default(), code: None });
+                self.run = Some(Run { job, cars: on, out, cur: 0, shown: None, part: 0.0, what: String::new(), since: Instant::now(), begun: Instant::now(), heard: Instant::now(), stopping: false, saves: Saves::default(), code: None });
             }
             Err(e) => self.problems.push(("The converter".into(), e)),
         }
@@ -419,12 +431,17 @@ impl App {
                 Event::Err(l) => said.push(l),
                 Event::Out(l) => match worker::mark(&l) {
                     Some(Mark::Car(i)) if i < run.cars.len() => {
-                        (run.cur, run.part, run.what) = (i, 0.0, String::new());
+                        (run.cur, run.part, run.what, run.begun) = (i, 0.0, String::new(), Instant::now());
                         let c = &mut self.cars[run.cars[i]];
                         c.state = State::Working;
                         said.push(format!("--- {}", c.name));
                     }
-                    Some(Mark::Bar(p, what)) => (run.part, run.what) = (p, what),
+                    Some(Mark::Bar(p, what)) => {
+                        if what != run.what {
+                            said.push(format!("{:5.1} s  now: {what}", run.begun.elapsed().as_secs_f32()));
+                        }
+                        (run.part, run.what) = (p, what);
+                    }
                     Some(Mark::Told(i, t)) if i < run.cars.len() => {
                         let car = run.cars[i];
                         if PHONE && t.ok {
@@ -453,6 +470,12 @@ impl App {
             }
             c.info.code = t.code;
             c.state = if t.ok { State::Done(t.notes) } else { State::Failed(t.text) };
+        }
+        if !said.is_empty() {
+            run.heard = Instant::now();
+        } else if run.heard.elapsed() > STILL && !run.what.is_empty() {
+            run.heard = Instant::now();
+            said.push(format!("{:5.1} s  still busy: {}", run.begun.elapsed().as_secs_f32(), run.what));
         }
         if let Some(code) = run.code.filter(|_| run.saves.0.is_empty()) {
             let run = self.run.take().unwrap();
