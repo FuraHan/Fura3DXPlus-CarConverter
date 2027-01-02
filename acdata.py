@@ -39,12 +39,17 @@ def ui(folder):
 
 
 def skin_name(skin):
-    return str(_json(at(skin, "ui_skin.json")).get("skinname") or "").strip() or os.path.basename(skin).replace("_", " ")
+    return " ".join(str(_json(at(skin, "ui_skin.json")).get("skinname") or "").split()) or os.path.basename(skin).replace("_", " ")
 
 
 def power(info):
-    m = re.search(r"\d+(\.\d+)?", str((info.get("specs") or {}).get("bhp", "")).replace(",", ""))
-    return float(m[0]) if m else 0.0
+    """0 if the mod does not say. 1,200 and 1.200 and 1 200 are the same, and the number before the unit is the one ("V12 600bhp")"""
+    specs = info.get("specs")
+    text = str(specs.get("bhp", "")) if isinstance(specs, dict) else ""
+    text = re.sub(r"(?<![\w.,])(\d{1,2})[.,'\s](?=\d{3}(?!\d))", r"\1", text).replace(",", ".")
+    number = r"(?<![\w.])(\d+(?:\.\d+)?)"
+    m = re.search(number + r"\s*(?:[bw]?hp|ps|cv)\b", text, re.I) or re.search(number, text)
+    return float(m[1]) if m else 0.0
 
 
 def _key(name):
@@ -143,7 +148,8 @@ def gears(folder):
 
 def dial(info):
     """the kind of dials (dials.KINDS) that suits the car: a single-seater has a screen on its wheel"""
-    words = " ".join([str(info.get("name", "")), str(info.get("class", ""))] + [str(t) for t in info.get("tags") or []])
+    tags = info.get("tags")
+    words = " ".join([str(info.get("name", "")), str(info.get("class", ""))] + [str(t) for t in (tags if isinstance(tags, list) else [])])
     return "formula" if re.search(r"\bformula\b|\bf1\b|\bopen.?wheel|\bsingle.?seater", words, re.I) else "standard"
 
 
